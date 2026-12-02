@@ -213,77 +213,36 @@ class SendTest(unittest.TestCase):
 
 PAGE_ID = "2f3a9c1e5b7d4e8fa0b1c2d3e4f5a6b7"
 PAGE_URL = f"https://app.notion.com/p/{PAGE_ID}"
-NOTION_PAGE = {
-    "url": "https://www.notion.so/team/req-chip",
-    "properties": {
-        "이름": {"type": "title", "title": [{"plain_text": "알림 목록 칩 "}, {"plain_text": "수정 요청"}]},
-        "담당자": {"type": "people", "people": [
-            {"name": "기획자", "person": {"email": "pm@example.com"}},
-            {"name": "디자이너", "person": {}},
-            {"name": "모르는 사람", "person": {"email": "x@example.com"}}]},
-    },
-}
-NOTION_ENV = {"DRY_RUN": "1", "NOTION_TOKEN": "secret",
-              "SLACK_USER_MAP": json.dumps({"pm@example.com": "U111", "디자이너": "U222"})}
 
 
 class NotionTest(unittest.TestCase):
+    """노션 요청 링크만 붙인다. 노션 담당자 멘션은 Orca 봇이 이 링크를 보고 스레드에 단다."""
+
     def test_reference_reads_url_markdown_link_or_bare_id(self):
         ref = notify_slack.notion_reference
         self.assertEqual(ref(f"- 노션 요청: {PAGE_URL}"), {"url": PAGE_URL, "page_id": PAGE_ID})
-        slug = f"https://www.notion.so/team/req-2f3a9c1e5b7d4e8fa0b1c2d3e4f5a6b7?pvs=4"
+        slug = "https://www.notion.so/team/req-2f3a9c1e5b7d4e8fa0b1c2d3e4f5a6b7?pvs=4"
         self.assertEqual(ref(f"노션 요청: [칩 요청]({slug})"), {"url": slug, "page_id": PAGE_ID})
         self.assertEqual(ref("노션 요청: `2f3a9c1e-5b7d-4e8f-a0b1-c2d3e4f5a6b7`"),
                          {"url": f"https://www.notion.so/{PAGE_ID}", "page_id": PAGE_ID})
         self.assertIsNone(ref("요청 없음"))
         self.assertIsNone(ref(f"<!-- 노션 요청: {PAGE_URL} -->"))  # 주석은 무시
 
-    def test_request_reads_title_and_people_with_token_and_keeps_link_without(self):
-        values = {"PR_BODY": f"노션 요청: {PAGE_URL}"}
-        with mock.patch.object(notify_slack, "fetch_notion_page", return_value=NOTION_PAGE) as fetch:
-            notion = notify_slack.notion_request(values, {"NOTION_TOKEN": "secret"})
-        fetch.assert_called_once_with(PAGE_ID, "secret")
-        self.assertEqual(notion["title"], "알림 목록 칩 수정 요청")
-        self.assertEqual(notion["url"], PAGE_URL)  # PR에 적은 주소를 그대로 쓴다
-        self.assertEqual([p["name"] for p in notion["people"]], ["기획자", "디자이너", "모르는 사람"])
-        self.assertEqual(notify_slack.notion_request(values, {}), {"url": PAGE_URL, "title": "노션 요청", "people": []})
-        results = []
-        with mock.patch.object(notify_slack, "fetch_notion_page", side_effect=urllib.error.URLError("down")):
-            printed(lambda: results.append(notify_slack.notion_request(values, {"NOTION_TOKEN": "t"})))
-        self.assertEqual(results, [{"url": PAGE_URL, "title": "노션 요청", "people": []}])  # 조회 실패도 링크는 남긴다
-        self.assertIsNone(notify_slack.notion_request({"PR_BODY": "요청 없음"}, {"NOTION_TOKEN": "t"}))
-
-    def test_assignees_map_by_email_then_name_and_skip_unknown(self):
-        notion = {"people": [{"name": "기획자", "email": "pm@example.com"}, {"name": "디자이너", "email": ""},
-                             {"name": "모르는 사람", "email": "x@example.com"}]}
-        self.assertEqual(notify_slack.assignee_mentions(notion, NOTION_ENV), "<@U111> <@U222>")
-        self.assertEqual(notify_slack.assignee_mentions(notion, {"SLACK_USER_MAP": "{깨진"}), "")
-        self.assertEqual(notify_slack.assignee_mentions(None, NOTION_ENV), "")
-
-    def test_message_gets_notion_link_in_reason_and_assignee_mention(self):
-        values = {"PR_NUMBER": "1", "PR_TITLE": "칩 수정", "PR_AUTHOR": "dev",
-                  "PR_BODY": BODY + f"\n\n## 관련 문서와 이슈\n- 노션 요청: {PAGE_URL}\n"}
-        env = {**NOTION_ENV, "SLACK_MENTION_WIDYU_CARE": "U999"}
-        with mock.patch.object(notify_slack, "fetch_notion_page", return_value=NOTION_PAGE):
-            out = printed(notify_slack.notify, values, env)
-        payload = json.loads(next(line for line in out.splitlines() if line.startswith("{")))
-        self.assertEqual(payload["blocks"][0]["text"]["text"],
-                         "<@U999> 앱 수정이 필요합니다\n<@U111> <@U222> 노션 요청이 개발 서버에 반영됐습니다")
-        md = payload["blocks"][1]["text"]
-        self.assertIn(f"## 바꾼 이유\n\n알림 목록 카테고리 칩이 탭과 맞지 않고, 사진 없는 어르신 알림 아이콘이 비었습니다.\n\n"
-                      f"노션 요청: [알림 목록 칩 수정 요청]({PAGE_URL})", md)
+    def test_notion_link_is_added_to_reason(self):
+        body = BODY + f"\n\n## 관련 문서와 이슈\n- 노션 요청: {PAGE_URL}\n"
+        md = markdown_of(PR_BODY=body)
+        self.assertIn("## 바꾼 이유\n\n알림 목록 카테고리 칩이 탭과 맞지 않고, 사진 없는 어르신 알림 아이콘이 비었습니다.\n\n"
+                      f"노션 요청: [노션 요청]({PAGE_URL})", md)
+        text = payload_of(PR_BODY=body)["text"]
+        self.assertIn(f"노션 요청: <{PAGE_URL}|노션 요청>", text)
 
     def test_reason_section_is_created_from_notion_link_alone(self):
-        values = {"PR_TITLE": "t", "PR_BODY": f"## 서버 변경\n바꿉니다.\n\n## 앱 대응\n**위듀: 수정 필요**\n- 할 일"}
-        md = notify_slack.markdown_message(values, {"title": "요청", "url": "https://notion.example/p", "people": []})
-        self.assertIn("## 바꾼 이유\n\n노션 요청: [요청](https://notion.example/p)\n\n## 서버 변경", md)
+        body = f"## 서버 변경\n바꿉니다.\n\n## 앱 대응\n**위듀: 수정 필요**\n- 할 일\n\n## 관련 문서와 이슈\n- 노션 요청: {PAGE_URL}"
+        md = markdown_of(PR_BODY=body)
+        self.assertIn(f"## 바꾼 이유\n\n노션 요청: [노션 요청]({PAGE_URL})\n\n## 서버 변경", md)
 
-    def test_without_token_link_is_kept_but_no_request_mention(self):
-        values = {"PR_TITLE": "t", "PR_BODY": BODY + f"\n\n## 관련 문서와 이슈\n- 노션 요청: {PAGE_URL}"}
-        out = printed(notify_slack.notify, values, {"DRY_RUN": "1", "SLACK_USER_MAP": NOTION_ENV["SLACK_USER_MAP"]})
-        payload = json.loads(next(line for line in out.splitlines() if line.startswith("{")))
-        self.assertIn(f"노션 요청: [노션 요청]({PAGE_URL})", payload["blocks"][-1]["text"])
-        self.assertNotIn("노션 요청이 개발 서버에 반영됐습니다", json.dumps(payload, ensure_ascii=False))
+    def test_no_notion_line_without_request(self):
+        self.assertNotIn("노션 요청", markdown_of())
 
 
 class DeployScopeTest(unittest.TestCase):

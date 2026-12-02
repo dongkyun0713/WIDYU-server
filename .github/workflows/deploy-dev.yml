@@ -322,10 +322,6 @@ jobs:
           # 앱별 담당자 슬랙 ID(저장소 변수). 비어 있으면 멘션 없이 보낸다.
           SLACK_MENTION_WIDYU: ${{ vars.SLACK_MENTION_WIDYU }}
           SLACK_MENTION_WIDYU_CARE: ${{ vars.SLACK_MENTION_WIDYU_CARE }}
-          # 노션 요청 페이지 조회(#1241). 없으면 노션 없이 보낸다. 사람 이메일이 들어가 매핑도 secret에 둔다.
-          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
-          NOTION_ASSIGNEE_PROPERTY: ${{ vars.NOTION_ASSIGNEE_PROPERTY }}
-          SLACK_USER_MAP: ${{ secrets.SLACK_USER_MAP }}
         run: python3 -I scripts/ci/notify-slack-merged-pr.py
 
   renew-development-certificate:

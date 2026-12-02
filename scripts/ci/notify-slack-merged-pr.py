@@ -8,8 +8,7 @@ AI로 PR이 많아(많은 날 하루 20건 넘게) 모든 변경을 알리면 �
 「앱 대응 - 위듀」, 「앱 대응 - 위듀케어」를 보낸다. 앱 대응은 수정 필요, 확인 필요인 앱만 앱 이름을 붙여 나눈다.
 PR 링크와 번호, 아이콘은 쓰지 않는다.
 노션 요청(#1241): PR 본문의 「노션 요청: <주소>」를 「바꾼 이유」에 링크로 붙인다(노션 페이지는 초대된 사람만 열 수 있다).
-NOTION_TOKEN이 있으면 그 페이지를 Notion API로 조회해 제목을 링크 문구로 쓰고, 담당자 속성(NOTION_ASSIGNEE_PROPERTY,
-기본 담당자)의 사람을 SLACK_USER_MAP(JSON: 이메일 또는 노션 이름 → 슬랙 ID)으로 찾아 멘션한다.
+노션 담당자 멘션은 이 스크립트가 아니라 Orca 봇(widyu-slack-bot)이 이 메시지의 노션 링크를 열어 담당자를 찾고 스레드에 단다.
 「바꾼 이유」, 「서버 변경」이 없는 예전 PR은 「한눈에 보기」를 서버 변경으로 쓴다.
 webhook이 블록을 거절하면 같은 내용을 텍스트로 다시 보낸다.
 
@@ -62,7 +61,6 @@ MENTION_VARS = {"위듀": "SLACK_MENTION_WIDYU", "위듀케어": "SLACK_MENTION_
 # 주소 대신 32자리 페이지 ID만 써도 된다.
 NOTION_REQUEST = re.compile(r"노션 요청\s*:\s*(.+)")
 NOTION_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}")
-NOTION_VERSION = "2022-06-28"
 
 
 def clean(body):
@@ -238,41 +236,6 @@ def notion_reference(body):
     return None
 
 
-def fetch_notion_page(page_id, token):
-    request = urllib.request.Request(f"https://api.notion.com/v1/pages/{page_id}", headers={
-        "Authorization": f"Bearer {token}", "Notion-Version": NOTION_VERSION})
-    with urllib.request.urlopen(request, timeout=10) as response:
-        return json.loads(response.read())
-
-
-def notion_request(pr_values, env):
-    """PR 본문의 「노션 요청: <주소>」로 링크를 만들고, NOTION_TOKEN이 있으면 Notion API로 제목과 담당자를 읽는다.
-    노션 요청이 없으면 None. 토큰이 없거나 조회에 실패하면 제목 없이 링크만 돌려준다."""
-    reference = notion_reference(pr_values.get("PR_BODY", ""))
-    if not reference:
-        return None
-    result = {"url": reference["url"], "title": "노션 요청", "people": []}
-    token = env.get("NOTION_TOKEN", "")
-    if not reference["page_id"] or not token:
-        return result
-    try:
-        page = fetch_notion_page(reference["page_id"], token)
-    except Exception as error:
-        print(f"Notion lookup skipped ({type(error).__name__})", file=sys.stderr)
-        return result
-    properties = page.get("properties") or {}
-    title = ""
-    for prop in properties.values():
-        if prop.get("type") == "title":
-            title = "".join(part.get("plain_text", "") for part in prop.get("title") or [])
-    assignee_property = properties.get(env.get("NOTION_ASSIGNEE_PROPERTY") or "담당자") or {}
-    people = []
-    if assignee_property.get("type") == "people":
-        people = [{"name": person.get("name") or "", "email": (person.get("person") or {}).get("email") or ""}
-                  for person in assignee_property.get("people") or []]
-    return {"url": reference["url"], "title": title or "노션 요청", "people": people}
-
-
 def slack_tags(slack_ids):
     tags = []
     for slack_id in slack_ids:
@@ -284,30 +247,15 @@ def slack_tags(slack_ids):
     return " ".join(dict.fromkeys(tags))
 
 
-def assignee_mentions(notion, env):
-    """노션 담당자를 슬랙 ID로 바꾼다. SLACK_USER_MAP(JSON: 이메일 또는 노션 이름 → 슬랙 ID)에 없는 사람은 건너뛴다."""
-    if not notion:
-        return ""
-    try:
-        user_map = json.loads(env.get("SLACK_USER_MAP") or "{}")
-    except ValueError:
-        print("SLACK_USER_MAP is not valid JSON", file=sys.stderr)
-        return ""
-    ids = []
-    for person in notion["people"]:
-        slack_id = user_map.get(person["email"]) or user_map.get(person["name"])
-        if slack_id:
-            ids.append(slack_id)
-    return slack_tags(ids)
-
-
-def sections_of(env, notion=None):
-    """메시지 절 (제목, 마크다운 본문) 목록: 바꾼 이유, 서버 변경(API 변경 포함), 앱 대응 - 앱 이름."""
+def sections_of(env):
+    """메시지 절 (제목, 마크다운 본문) 목록: 바꾼 이유(노션 요청 링크 포함), 서버 변경(API 변경 포함), 앱 대응 - 앱 이름."""
     body = env.get("PR_BODY", "")
     sections = []
     reason = by_sentences(tables_to_lines(section(body, REASON_KEYS)), SUMMARY_LIMIT)
+    notion = notion_reference(body)
     if notion:
-        reason = (reason + "\n\n" + f"노션 요청: [{notion['title']}]({notion['url']})").strip()
+        # 노션 담당자 멘션은 Orca 봇이 이 링크를 보고 스레드 답글로 붙인다(#1241).
+        reason = (reason + "\n\n" + f"노션 요청: [노션 요청]({notion['url']})").strip()
     if reason:
         sections.append(("바꾼 이유", reason))
     server = section(body, SERVER_KEYS) or section(body, SUMMARY_KEYS) or first_paragraph(body)
@@ -330,43 +278,34 @@ def footer(env):
     return f"_작성: {env.get('PR_AUTHOR', '')} · 개발 서버 배포 완료_"
 
 
-def mention_lines(app_mentions, request_mentions):
-    lines = []
-    if app_mentions:
-        lines.append(f"{app_mentions} 앱 수정이 필요합니다")
-    if request_mentions:
-        lines.append(f"{request_mentions} 노션 요청이 개발 서버에 반영됐습니다")
-    return lines
-
-
-def markdown_message(env, notion=None):
+def markdown_message(env):
     """슬랙 markdown 블록에 넣을 일반 마크다운. 절마다 ## 제목을 쓴다."""
     lines = [f"**{env.get('PR_TITLE', '')}**"]
-    for heading, text in sections_of(env, notion):
+    for heading, text in sections_of(env):
         lines += [f"## {heading}", text]
     lines.append(footer(env))
     return "\n\n".join(lines)
 
 
-def text_message(env, mentions, notion=None, request_mentions=""):
+def text_message(env, mentions):
     """markdown 블록을 못 쓸 때 보내는 슬랙 mrkdwn 텍스트. 알림 미리보기 문구로도 쓰인다."""
-    lines = ["\n".join(["*서버 변경 알림*"] + mention_lines(mentions, request_mentions)),
-             f"*{escape(env.get('PR_TITLE', ''))}*"]
-    for heading, text in sections_of(env, notion):
+    header = "*서버 변경 알림*"
+    if mentions:
+        header += f"\n{mentions} 앱 수정이 필요합니다"
+    lines = [header, f"*{escape(env.get('PR_TITLE', ''))}*"]
+    for heading, text in sections_of(env):
         lines.append(f"*{heading}*\n{to_slack(text)}")
     lines.append(footer(env))
     return "\n\n".join(lines)
 
 
-def build_payload(env, mentions="", notion=None, request_mentions=""):
+def build_payload(env, mentions=""):
     """text는 알림 미리보기와 대체 표시, blocks는 본문. 멘션은 markdown 블록 밖에 둔다."""
     blocks = []
-    lines = mention_lines(mentions, request_mentions)
-    if lines:
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)}})
-    blocks.append({"type": "markdown", "text": markdown_message(env, notion)})
-    return {"text": text_message(env, mentions, notion, request_mentions), "blocks": blocks,
-            "unfurl_links": False, "unfurl_media": False}
+    if mentions:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"{mentions} 앱 수정이 필요합니다"}})
+    blocks.append({"type": "markdown", "text": markdown_message(env)})
+    return {"text": text_message(env, mentions), "blocks": blocks, "unfurl_links": False, "unfurl_media": False}
 
 
 def pr_env(pr):
@@ -441,8 +380,7 @@ def notify(pr_values, env):
     if not apps:
         print(f"Slack notification skipped for #{pr_values.get('PR_NUMBER')}: no app work")
         return
-    notion = notion_request(pr_values, env)
-    payload = build_payload(pr_values, mention_of(apps, env), notion, assignee_mentions(notion, env))
+    payload = build_payload(pr_values, mention_of(apps, env))
     if env.get("DRY_RUN") == "1":
         print(json.dumps(payload, ensure_ascii=False))
         return
