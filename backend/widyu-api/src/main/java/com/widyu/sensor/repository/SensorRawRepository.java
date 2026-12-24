@@ -49,6 +49,15 @@ public class SensorRawRepository {
                         rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4), rs.getInt(5)));
     }
 
+    /**
+     * 회원 행을 쓰기 잠금해 탈퇴 삭제(LLD-0187)와 줄 세운다. 탈퇴 삭제가 지울 객체 키를 읽은 뒤에 새 객체가 생기면 그 객체가
+     * 삭제에서 빠진다.
+     */
+    public void lockMember(long memberId) {
+        jdbc.queryForList("SELECT id FROM member WHERE id = :memberId FOR UPDATE", Map.of("memberId", memberId),
+                Long.class);
+    }
+
     public long createObject(long memberId, String objectKey, LocalDateTime now) {
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.update("INSERT INTO sensor_object (created_at, updated_at, member_id, object_key)"

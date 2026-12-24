@@ -68,6 +68,8 @@ public class SensorRawBundler {
     private final MeterRegistry meterRegistry;
     private final int pageSize;
     private ScheduledExecutorService executor;
+    /** 이 주기에서 이어서 실패한 S3 올리기 수. 올리기 스레드만 쓴다. */
+    private int consecutiveFailures;
     private volatile long stagedRows;
     private volatile Long oldestStagedAtMs;
     private volatile long finishedAtMs = System.currentTimeMillis();
@@ -115,6 +117,7 @@ public class SensorRawBundler {
     /** 예외를 밖으로 내지 않는다. 예약 실행기는 작업이 예외로 끝나면 다음 실행을 멈춘다. */
     void runCycle() {
         try {
+            consecutiveFailures = 0;
             boolean healthy = uploadAll(sensorRawRepository.findPendingObjects());
             while (healthy) {
                 List<UnassignedRaw> page = sensorRawRepository.findUnassigned(pageSize);
@@ -154,7 +157,9 @@ public class SensorRawBundler {
         return assigned;
     }
 
+    /** 탈퇴 삭제가 먼저 끝났으면 묶음이 사라져 배정 수가 맞지 않고 롤백된다. */
     private PendingObject assignOne(Group group, List<UnassignedRaw> batches) {
+        sensorRawRepository.lockMember(group.memberId());
         String objectKey = "sensor/%d/%s/%s.bin%s".formatted(
                 group.memberId(), group.stream(), UUID.randomUUID(), SensorRawReader.COMPRESSED_SUFFIX);
         long objectId = sensorRawRepository.createObject(group.memberId(), objectKey, LocalDateTime.now());
@@ -182,20 +187,19 @@ public class SensorRawBundler {
     }
 
     /**
-     * 하나씩 올린다. S3 올리기가 이어서 세 번 실패하면 false다. 실패한 객체는 목록에 남아 다음 주기가 다시 올린다.
+     * 하나씩 올린다. S3 올리기가 이 주기에서 이어서 세 번 실패하면 false다. 실패한 객체는 목록에 남아 다음 주기가 다시 올린다.
      * 원문이 깨져 올리지 못한 객체는 S3 장애로 세지 않는다. 세면 그런 객체 셋이 앞에서 모든 올리기를 막는다.
      */
     private boolean uploadAll(List<PendingObject> objects) {
-        int failures = 0;
         for (PendingObject object : objects) {
             try {
                 upload(object);
-                failures = 0;
+                consecutiveFailures = 0;
             } catch (BusinessException e) {
-                failures++;
+                consecutiveFailures++;
                 log.warn("센서 원문 묶음 S3 올리기 실패: memberId={}, sensorObjectId={}, errorType={}",
                         object.memberId(), object.id(), e.getClass().getSimpleName());
-                if (failures == MAX_CONSECUTIVE_FAILURES) {
+                if (consecutiveFailures == MAX_CONSECUTIVE_FAILURES) {
                     return false;
                 }
             } catch (RuntimeException e) {

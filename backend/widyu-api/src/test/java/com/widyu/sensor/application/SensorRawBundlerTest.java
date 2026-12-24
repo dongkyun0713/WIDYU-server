@@ -227,6 +227,27 @@ class SensorRawBundlerTest {
     }
 
     @Test
+    @DisplayName("앞 주기에 남은 객체와 새로 배정한 객체에 걸쳐 이어서 세 번 실패해도 주기를 끝낸다")
+    void 남은_객체와_새_객체에_걸쳐_세_번_실패해도_멈춘다() {
+        // given: 앞 주기에서 객체 둘이 실패해 남았다
+        send(member, IMU, "run-1");
+        send(member, IMU, "run-2");
+        failUploads(Integer.MAX_VALUE, false);
+        SensorRawBundler bundler = bundler();
+        bundler.runCycle();
+        for (int index = 0; index < 3; index++) {
+            send(member, HR, "run-" + index);
+        }
+
+        // when
+        bundler.runCycle();
+
+        // then: 첫 주기 2번, 둘째 주기는 남은 둘과 새 객체 하나까지 3번이다
+        then(s3Service).should(times(5)).uploadBytes(anyString(), any(), anyString());
+        assertThat(rows("sensor_batch_raw")).isEqualTo(5);
+    }
+
+    @Test
     @DisplayName("임시 보관 원문이 해시와 다르면 올리지도 지우지도 않고 다른 객체는 올린다")
     void 원문이_해시와_다르면_올리지_않고_다른_객체는_올린다() {
         // given: 깨진 객체가 S3 장애 기준(3)보다 많다

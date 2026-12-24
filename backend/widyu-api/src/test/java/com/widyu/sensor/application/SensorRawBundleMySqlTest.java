@@ -40,6 +40,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -58,6 +60,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 임시 보관을 켠 수신을 실제 MySQL과 Flyway 스키마에서 확인한다(LLD-0228 인수조건 1, 2, 4).
@@ -150,6 +153,42 @@ class SensorRawBundleMySqlTest {
             assertThatThrownBy(() -> service.ingest(memberId, imu(100, "다른 원문"), SensorIngestChannel.REST))
                     .isInstanceOf(BusinessException.class);
             bundle(context);
+        }
+    }
+
+    @Test
+    @DisplayName("탈퇴 삭제가 객체 키를 읽은 뒤에는 그 회원의 새 객체가 배정되지 않고, 삭제가 끝나면 아무 원문도 남지 않는다")
+    void 탈퇴_삭제와_배정은_줄을_선다() throws Exception {
+        try (ConfigurableApplicationContext context = start()) {
+            // given
+            Long memberId = member(context);
+            service(context).ingest(memberId, imu(200, "탈퇴"), SensorIngestChannel.REST);
+            JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
+            TransactionTemplate withdrawal =
+                    new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+
+            // when: 탈퇴 삭제가 회원을 잠그고 키를 읽은 사이에 올리기 주기가 돈다
+            try {
+                Future<?> cycle = withdrawal.execute(status -> {
+                    jdbc.queryForList("SELECT id FROM member WHERE id = ? FOR UPDATE", Long.class, memberId);
+                    assertThat(count(context, "sensor_object", memberId)).isZero();
+                    Future<?> running = executor.submit(() -> bundle(context));
+                    assertThatThrownBy(() -> running.get(2, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+                    jdbc.update("DELETE FROM sensor_batch_raw WHERE sensor_batch_id IN"
+                            + " (SELECT sensor_batch_id FROM sensor_batch WHERE member_id = ?)", memberId);
+                    jdbc.update("DELETE FROM sensor_batch WHERE member_id = ?", memberId);
+                    jdbc.update("DELETE FROM sensor_object WHERE member_id = ?", memberId);
+                    return running;
+                });
+                cycle.get(30, TimeUnit.SECONDS);
+            } finally {
+                executor.shutdownNow();
+            }
+
+            // then
+            assertThat(objects).isEmpty();
+            assertThat(count(context, "sensor_object", memberId)).isZero();
         }
     }
 
