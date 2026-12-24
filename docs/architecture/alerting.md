@@ -32,7 +32,7 @@ flowchart LR
         App[Spring Boot] -->|stdout 한 줄 로그| Docker[Docker 로그]
     end
     Docker --> Promtail --> Loki[(Loki 7일)]
-    Loki --> Grafana[Grafana 알림 규칙 9개]
+    Loki --> Grafana[Grafana 알림 규칙 11개]
     Prom[(Prometheus)] --> Grafana
     Grafana -->|webhook, 내부망| Relay[alert-relay]
     Relay <--> SQLite[(SQLite 볼륨: 작업·분석 이력·하루 호출 수)]
@@ -50,7 +50,7 @@ flowchart LR
 | 푸시 | `fcm/application/FcmOutboxTransactions` | Outbox 행이 최종 실패로 바뀌는 순간 `[FCM_FAILED]`를 남긴다 |
 | 배포 버전 | `global/log/BuildVersionLog` | 시작할 때와 매일 04:00에 `[BUILD] Version=<sha>`를 남긴다 |
 | WebSocket | `global/websocket/WebSocketExceptionHandler` | `@MessageMapping` 서버 오류를 `[WS_EXCEPTION]` 한 줄로 남기고, 4xx 성격은 WARN으로 남긴다 |
-| 알림 규칙 | `monitoring/grafana/provisioning/alerting/` | 로그 규칙 5개, 지표 규칙 4개(LLD-0213), 연락처(webhook), 정책 |
+| 알림 규칙 | `monitoring/grafana/provisioning/alerting/` | 로그 규칙 5개, 지표 규칙 6개(LLD-0213, LLD-0222, LLD-0228), 연락처(webhook), 정책 |
 | 중계 서버 | `monitoring/alert-relay/relay.py` | 작업 큐, 메시지 생성, 마스킹, AI 분석, 이력 |
 | 배포 알림 | `scripts/ci/notify-discord-deploy.sh`, `deploy-dev.yml`, `deploy-prod.yml` | 배포 결과 전송 |
 
@@ -83,7 +83,7 @@ Grafana와 relay는 아래 형식에 의존한다. 로그 패턴(`application.ym
 | DEV 푸시 발송 실패 | `[FCM_FAILED]` | `type`, `emergency`, `reason` | 📵 푸시 알림 발송 실패 · 종류 | X |
 | DEV 기타 ERROR | 위에 해당하지 않는 ERROR | `logger` | ⚠️ 에러 로그 · 로거 | O |
 
-지표 규칙 5개(LLD-0213, LLD-0222)는 로그가 남지 않는 이상을 Prometheus로 본다. 레이블은 `kind=metric`, `anomaly`, `severity`(4xx 급증은 `status`도)이고, relay는 Loki를 조회하지 않고 annotation과 webhook의 현재 값(`values.B`)으로 메시지를 만든다. AI 분석은 붙이지 않는다.
+지표 규칙 6개(LLD-0213, LLD-0222, LLD-0228)는 로그가 남지 않는 이상을 Prometheus로 본다. 레이블은 `kind=metric`, `anomaly`, `severity`(4xx 급증은 `status`도)이고, relay는 Loki를 조회하지 않고 annotation과 webhook의 현재 값(`values.B`)으로 메시지를 만든다. AI 분석은 붙이지 않는다.
 
 | 규칙 | 조건 | 지속 | Discord 제목 |
 | --- | --- | --- | --- |
@@ -92,6 +92,7 @@ Grafana와 relay는 아래 형식에 의존한다. 로그 패턴(`application.ym
 | DEV 4xx 급증 | 상태별 10분 4xx > 30 | 즉시 | 📉 4xx 응답이 갑자기 늘었습니다 |
 | DEV 응답 지연 | 5분 평균 응답 > 1초 | 5분 | 📉 평균 응답 시간이 1초를 넘었습니다 |
 | DEV 심박 판정 서버 호출 실패 | 2분 창 `heart_ai_request_seconds_count{outcome=~"error\|timeout"}` 증가 > 0, 호출이 없으면 조용 | 5분 | 📉 심박 판정 서버 호출이 계속 실패합니다 (빨강) |
+| DEV 센서 원문 묶음 올리기 멈춤 | `sensor_raw_staged_oldest_age_seconds`와 `sensor_raw_bundle_idle_seconds` 중 큰 값 > 1800초 | 5분 | 📉 심박 판정 서버 호출이 계속 실패합니다 (빨강) |
 
 **5xx 응답은 예외 종류와 상관없이 API 실패다.** 응답이 5xx인 `BusinessException`(결제·파일 업로드·외부 연동 실패)도 `[EXCEPTION]`으로 남는다.
 

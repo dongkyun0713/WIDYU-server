@@ -579,3 +579,64 @@ groups:
                     params: []
                     type: last
                   type: query
+
+      # 임시 보관한 센서 원문의 S3 올리기 정체(LLD-0228). 정상이면 둘 다 약 5분 이하다. 30분이면 여섯 주기를 놓친 것이다.
+      # 임시 보관을 꺼도 올리기 작업은 돌아 idle은 5분 안팎으로 유지된다. 서버가 꺼져 시계열이 없으면 조용하다(up 규칙이 알린다).
+      - uid: widyu-development-sensor-raw-stuck
+        title: DEV 센서 원문 묶음 올리기 멈춤
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "센서 원문이 S3로 옮겨지지 않고 있습니다"
+          description: "DB에 임시 보관한 센서 원문이 30분 넘게 S3로 올라가지 않았거나 올리기 작업이 30분 넘게 끝나지 않았습니다. 수신은 계속되고 원문이 DB에 쌓입니다. S3 상태와 「센서 원문 묶음 S3 올리기 실패」 로그, DB 디스크 여유를 확인하세요."
+          unit: "초"
+          grafana_url: "{{ externalURL }}d/widyu-development-errors"
+        labels:
+          environment: dev
+          service: widyu-api-dev
+          kind: metric
+          anomaly: sensor-raw-stuck
+          severity: critical
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 120
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'max({__name__=~"sensor_raw_staged_oldest_age_seconds|sensor_raw_bundle_idle_seconds", job="widyu-api"})'
+              instant: true
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 120
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 120
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: B
+              refId: C
+              type: threshold
+              conditions:
+                - evaluator:
+                    params: [1800]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
