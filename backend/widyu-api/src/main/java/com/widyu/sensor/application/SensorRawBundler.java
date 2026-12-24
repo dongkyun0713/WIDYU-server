@@ -222,7 +222,17 @@ public class SensorRawBundler {
         }
         byte[] raw = concatenate(batches);
         byte[] compressed = gzip(raw);
-        s3Service.uploadBytes(object.objectKey(), compressed, CONTENT_TYPE);
+        try {
+            s3Service.uploadBytes(object.objectKey(), compressed, CONTENT_TYPE);
+        } catch (BusinessException e) {
+            // 응답만 놓치고 객체는 저장됐을 수 있다. 객체 행이 이미 지워졌으면 다시 올릴 주기가 없어 여기서 키를 지운다.
+            transaction.executeWithoutResult(status -> {
+                if (!sensorRawRepository.objectExists(object.id())) {
+                    s3ObjectDeletionTaskService.scheduleKeys(object.memberId(), List.of(object.objectKey()));
+                }
+            });
+            throw e;
+        }
         transaction.executeWithoutResult(status -> finish(object, batches));
         meterRegistry.counter(BYTES_METRIC, "stage", "raw").increment(raw.length);
         meterRegistry.counter(BYTES_METRIC, "stage", "stored").increment(compressed.length);

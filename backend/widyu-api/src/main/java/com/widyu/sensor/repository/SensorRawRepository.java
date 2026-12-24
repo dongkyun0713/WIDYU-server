@@ -109,6 +109,11 @@ public class SensorRawRepository {
         jdbc.update("DELETE FROM sensor_batch_raw WHERE sensor_batch_id IN (:ids)", Map.of("ids", sensorBatchIds));
     }
 
+    public boolean objectExists(long objectId) {
+        return !jdbc.queryForList("SELECT sensor_object_id FROM sensor_object WHERE sensor_object_id = :objectId",
+                Map.of("objectId", objectId), Long.class).isEmpty();
+    }
+
     public void deleteObject(long objectId) {
         jdbc.update("DELETE FROM sensor_object WHERE sensor_object_id = :objectId", Map.of("objectId", objectId));
     }

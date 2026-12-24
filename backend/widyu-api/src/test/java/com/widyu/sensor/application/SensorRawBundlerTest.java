@@ -29,6 +29,8 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
@@ -218,7 +220,8 @@ class SensorRawBundlerTest {
         failUploads(0, false);
         bundler.runCycle();
 
-        // then
+        // then: 객체 행이 남아 있으면 다시 올릴 것이라 키를 지우지 않는다
+        then(deletionTasks).shouldHaveNoInteractions();
         assertThat(stagedWhileDown).isEqualTo(5);
         assertThat(age).isPositive();
         assertThat(rows("sensor_batch_raw")).isZero();
@@ -266,9 +269,10 @@ class SensorRawBundlerTest {
         assertThat(reader().read(List.of(healthy), Runnable::run)).containsExactly(sent.get(healthy));
     }
 
-    @Test
-    @DisplayName("올리는 사이 탈퇴 삭제가 객체 행을 지웠으면 그 키를 삭제 작업에 넣는다")
-    void 올리는_사이_객체_행이_지워지면_키를_삭제_작업에_넣는다() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("올리는 사이 탈퇴 삭제가 객체 행을 지웠으면 PUT 응답을 받았든 놓쳤든 그 키를 삭제 작업에 넣는다")
+    void 올리는_사이_객체_행이_지워지면_키를_삭제_작업에_넣는다(boolean responseLost) {
         // given
         send(member, IMU, null);
         willAnswer(invocation -> {
@@ -276,6 +280,9 @@ class SensorRawBundlerTest {
             jdbc.update("DELETE FROM sensor_batch_raw");
             jdbc.update("DELETE FROM sensor_batch");
             jdbc.update("DELETE FROM sensor_object");
+            if (responseLost) {
+                throw new BusinessException(ErrorCode.FILE_UPLOAD_FAILED);
+            }
             return null;
         }).given(s3Service).uploadBytes(anyString(), any(), anyString());
 
