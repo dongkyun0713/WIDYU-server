@@ -94,7 +94,7 @@ ADR-0033 맥락과 같다. 충격 표시가 붙은 IMU 배치를 판정 창으�
 3. 창 안 배치 조회: `sensor_batch` where `member_id`, `stream in (imu_watch, imu_phone)`, `measured_at_end_ms ≥ window_start`, `measured_at_start_ms ≤ window_end`, `persisted_at_ms ≤ input_cutoff_ms`, 정렬 `measured_at_start_ms`. 충격 배치 자신이 포함된다.
 4. `stream_ids_used` = 그 배치들의 `batch_id`. `model_available_at_server_max_ms` = 그 배치들의 `model_available_at_server_ms` 최대. `feature_support_end_ms = window_end`.
 5. 가속도가 있는 배치가 하나도 없으면(`acc_n` 전부 null) → `DecisionRecord` `ABSTAIN_INSUFFICIENT_INPUT`(decider = 서버 설정값, `decision_at_ms = now`) 저장, 반환.
-6. 창 조립: 각 배치 원문을 S3에서 읽어(`s3Service.downloadBytes`) 파싱, `acc`(있으면)·`gyro`(있으면)의 샘플을 LLD-0041 4.3 환산식으로 epoch ms로 옮겨 이어 붙인다. `hr` = `heart_rate_event` where member, `measured_at` in 창(Asia/Seoul 환산 역변환).
+6. 창 조립: 각 배치 원문을 `SensorRawReader`로 한 번에 읽어([LLD-0228](LLD-0228-sensor-raw-bundle-upload.md)) 파싱, `acc`(있으면)·`gyro`(있으면)의 샘플을 LLD-0041 4.3 환산식으로 epoch ms로 옮겨 이어 붙인다. `hr` = `heart_rate_event` where member, `measured_at` in 창(Asia/Seoul 환산 역변환).
 7. `FallAssessmentClient.assess(request)` → `RestClientException`이면 WARN(예외 클래스명)·메트릭 후 **기록 없이 반환**. 응답 `decision`이 세 값 밖이면 같은 처리.
 8. `DecisionRecord` 저장(`@Transactional`은 저장 메서드만): 4절 필드 전부. `decision_at_ms = now`(응답 수신 시각). **인과성 검사**: `feature_support_end_ms ≤ input_cutoff_ms ≤ decision_at_ms`, `model_available_at_server_max_ms ≤ decision_at_ms`가 아니면 `IllegalStateException`(설계 오류이므로 기록하지 않고 ERROR). 로그는 memberId·decisionId·output·batch 수만.
 

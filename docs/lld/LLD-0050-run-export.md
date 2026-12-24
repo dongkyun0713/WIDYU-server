@@ -88,7 +88,7 @@ GET /api/v1/admin/collection-runs/{runId}/exports/{exportId}
 
 | 스트림 | 출처 | 원문 | 정렬 |
 | --- | --- | --- | --- |
-| `imu_watch`, `imu_phone`, `hr` | `sensor_batch` where `run_id = ?` and `stream = ?` | S3 `s3_key` GET | `measured_at_start_ms`, `seq` |
+| `imu_watch`, `imu_phone`, `hr` | `sensor_batch` where `run_id = ?` and `stream = ?` | `SensorRawReader`(전용 객체, DB 임시 보관, 묶음 객체 중 있는 곳, [LLD-0228](LLD-0228-sensor-raw-bundle-upload.md)) | `measured_at_start_ms`, `seq` |
 | `location` | `location_fix` where `run_id = ?` | `payload` 컬럼 | `ts_ms`, `seq` |
 | `heartbeat` | `device_heartbeat` where `run_id = ?` | `payload` 컬럼 | `ts_ms` |
 

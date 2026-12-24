@@ -96,7 +96,7 @@ ADR-0031 맥락과 같다. 심박을 샘플 배열 + 정확도로 받아 원문�
 2. `hr` 검증: 3절 표. `samples`의 `ts_ms` 엄격 증가, `bpm==0 ⇒ UNRELIABLE`, `accuracy` 값 집합, 금지 필드. 실패 → `SENSOR_SAMPLE_INVALID`(샘플) / `SENSOR_BATCH_INVALID`(그 밖). `accepted_at`.
 3. 공통: `clock` 등록 — `ClockMappingService.register(clock, deviceId, anchorElapsedNs, anchorElapsedNs)`. `hr`은 경과 나노초 축이 없어 관측 범위를 앵커 한 점으로 준다(범위를 넓히지 않는다). 호출 전 `anchor_elapsed_ns` 형식·범위 검증(LLD-0044 계약).
 4. 공통: 회차 귀속(LLD-0045), `existsByBatchId` → `DUPLICATE`.
-5. 공통: sha256 → S3 PUT `sensor/{memberId}/{deviceId}/hr/{batch_id}.json`.
+5. 공통: sha256 → S3 PUT `sensor/{memberId}/{deviceId}/hr/{batch_id}.json`. 임시 보관을 켜면 이 단계에서 올리지 않고 7단계에서 원문을 인덱스 행과 함께 DB에 커밋한다([LLD-0228](LLD-0228-sensor-raw-bundle-upload.md)).
 6. **`hr` 전용 — `HeartRateBatchService.storeAndAssess(member, batchId, samples, serverReceivedAtMs)`** (S3 뒤·인덱스 INSERT 앞):
    - `aiAvailable = true`로 시작. 샘플을 `ts_ms` 순으로:
      - `measured_at` 환산. `existsByMemberIdAndMeasuredAt` → 있으면 스킵(재전송·단건 중복).

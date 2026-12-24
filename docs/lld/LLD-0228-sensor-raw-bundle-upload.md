@@ -1,20 +1,20 @@
-# LLD-0228: 센서 원문을 MySQL에 잠시 두었다가 5분 단위로 묶어 S3에 올린다
+# LLD-0228: 센서 원문을 MySQL에 잠시 두었다가 5분 단위로 묶어 압축해 S3에 올린다
 
 > Low-Level Design. 이 문서는 해당 기능 구현과 PR 본문의 **오라클(ground truth)** 이다.
 
 | 항목 | 값 |
 | --- | --- |
-| 상태 | Draft (설계 검토 대기, 구현 전) |
+| 상태 | Review (구현 #1300, 기본 꺼짐) |
 | Issue | #1300 |
-| 관련 ADR | [ADR-0030](../adr/ADR-0030-raw-sensor-batch-storage.md) 결정 1, 6 개정(v3), [ADR-0043](../adr/ADR-0043-retention-purge-and-withdrawal-deletion.md), [ADR-0023](../adr/ADR-0023-production-single-container-deployment.md) |
+| 관련 ADR | [ADR-0030](../adr/ADR-0030-raw-sensor-batch-storage.md) 결정 1, 3, 6 개정(v3), [ADR-0043](../adr/ADR-0043-retention-purge-and-withdrawal-deletion.md), [ADR-0023](../adr/ADR-0023-production-single-container-deployment.md) |
 | 작성자 | Claude |
-| 작성일 | 2026-12-24 |
+| 작성일 | 2026-12-24 (초안, 압축 추가, 구현 반영) |
 
 ## 1. 목적 / 배경
 
 센서 묶음 1건마다 S3 객체 1개를 써서 저장 요청 요금이 워치 수에 비례한다. 워치 1명이 24시간 보내면 하루 46,080건(IMU 5초마다 17,280건, 심박 3초마다 28,800건)이고, 100명이면 월 약 622달러다. 저장 요청 수를 20분의 1 이하로 줄인다.
 
-수신 때는 원문을 MySQL 임시 보관 표에 인덱스 행과 함께 커밋하고 `STORED`를 응답한다. 전용 스레드가 5분마다 회원, 스트림, 회차별로 원문을 이어 붙여 객체 하나로 올린다. 저장 요청은 워치 1명의 1시간 기준 1,920건에서 24건으로 준다(80분의 1).
+수신 때는 원문을 MySQL 임시 보관 표에 인덱스 행과 함께 커밋하고 `STORED`를 응답한다. 전용 스레드가 5분마다 회원, 스트림, 회차별로 원문을 이어 붙이고 gzip으로 압축해 객체 하나로 올린다. 저장 요청은 워치 1명의 1시간 기준 1,920건에서 24건으로 준다(80분의 1).
 
 ## 2. 범위
 
@@ -83,6 +83,8 @@ CREATE TABLE sensor_batch_raw (
 | 임시 보관 | `''` | 있음 | NULL 또는 배정됨 |
 | 묶음 객체 | `''` | 없음 | 값 있음 |
 
+객체 형식은 키 끝으로 구분한다. 옛 객체와 설정을 껐을 때의 객체(`.json`)는 원문 그대로이고, 묶음 객체(`.bin.gz`)는 원문을 이어 붙여 gzip으로 압축한 것이다. **`object_offset`과 `byte_size`는 압축을 푼 바이트 기준이다.** `Content-Encoding`은 붙이지 않는다. SDK나 중간 계층이 저절로 풀면 받은 바이트가 달라진다. `uploadBytes`와 `downloadBytes`는 받은 배열을 그대로 보내고 돌려준다.
+
 - 길이 칸은 만들지 않는다. `byte_size`가 이미 원문 길이다.
 - **`s3_key`를 NULL 허용으로 바꾸지 않고 빈 문자열을 쓴다.** NULL 허용 변경은 표를 다시 만든다. 200만 행으로 재니 70초가 걸려 Flyway 연결의 60초 제한을 넘고, 배포 중 기동이 실패할 수 있다. 칸 추가는 0.4초, 인덱스 추가는 2.9초였다(로컬 Mac, 11절). 개발 서버의 시간은 미확인이다.
 - `sensor_object_id`에 FK를 두지 않는다. 삭제 조건(5.4절)이 참조가 남은 객체를 막는다.
@@ -94,7 +96,7 @@ CREATE TABLE sensor_batch_raw (
 `sensor.raw-bundle.enabled=true`일 때 바뀌는 것은 「S3 PUT 뒤 인덱스 INSERT」 한 곳이다.
 
 1. 검증, 시계 매핑, 회차 귀속, 중복 확인은 그대로다.
-2. 새 빈 `SensorRawStore.save(batch, payload)`가 한 트랜잭션에서 `sensor_batch`와 `sensor_batch_raw`를 넣는다. S3를 부르지 않는다.
+2. 새 빈 `SensorRawStore.save(...)`가 한 트랜잭션에서 `sensor_batch`와 `sensor_batch_raw`를 넣는다. S3를 부르지 않는다.
 3. 커밋 뒤 `STORED`를 응답한다. 넘어짐 충격 찾기, 활동 상태, ver3 버퍼는 지금처럼 커밋 뒤에 돈다.
 4. UK 충돌이면 두 행이 함께 롤백되고, 지금처럼 트랜잭션 밖에서 다시 조회해 `DUPLICATE`나 거부로 답한다. 진 요청이 S3에 고아 객체를 남기던 일(ADR-0030 대안 3)은 없어진다.
 
@@ -109,12 +111,14 @@ CREATE TABLE sensor_batch_raw (
 주기마다 다음을 한다.
 
 1. `uploaded_at_ms`가 NULL인 객체(앞 주기에 끝내지 못한 것)를 먼저 3~4단계로 끝낸다.
-2. **배정(트랜잭션 1).** 배정되지 않은 임시 보관 행을 `sensor_batch_id` 순으로 20,000개까지 읽어(원문은 읽지 않는다) 회원, 스트림, 회차(`run_id`)로 나눈다. 묶음 1,000개나 4MB에서 객체를 끊는다. 객체마다 `sensor_object` 행을 넣고 `sensor_batch`에 객체 번호와 시작 위치를 적는다. 키는 `sensor/{memberId}/{stream}/{uuid}.bin`이다.
-3. **올리기(트랜잭션 없음).** 배정된 묶음의 원문을 읽어 `payload_sha256`과 대조하고, 적어 둔 시작 위치에 놓아 `uploadBytes`로 PUT한다. DB 커넥션을 쥐지 않는다.
+2. **배정(트랜잭션 1).** 배정되지 않은 임시 보관 행을 `sensor_batch_id` 순으로 20,000개까지 읽어(원문은 읽지 않는다) 회원, 스트림, 회차(`run_id`)로 나눈다. 묶음 1,000개나 압축 전 4MB에서 객체를 끊는다. 객체마다 한 트랜잭션으로 `sensor_object` 행을 넣고 `sensor_batch`에 객체 번호와 시작 위치를 적는다. 키는 `sensor/{memberId}/{stream}/{uuid}.bin.gz`이다.
+3. **올리기(트랜잭션 없음).** 배정된 묶음의 원문을 읽어 `payload_sha256`과 대조하고, 적어 둔 시작 위치에 놓고, JDK `GZIPOutputStream`으로 압축해 `uploadBytes`로 PUT한다. 배정 뒤 지워진 묶음의 자리는 0으로 남아 나머지 위치가 어긋나지 않는다. DB 커넥션을 쥐지 않는다.
 4. **마무리(트랜잭션 2).** `uploaded_at_ms`를 적고 임시 보관 행을 PK로 지운다. 객체 행이 이미 사라졌으면(그 사이 탈퇴 삭제) 같은 트랜잭션에서 그 키를 삭제 작업 큐에 넣는다.
 5. 읽은 행이 20,000개였으면 2단계부터 되풀이한다.
 
-**왜 PUT 전에 배정을 커밋하는가.** 객체 키에 내용 해시만 넣으면 재시도가 같은 객체를 쓴다는 보장이 없다. PUT 뒤 죽고 다시 돌 때는 새 묶음이 더 들어와 내용과 해시가 달라지고, 앞 객체는 어느 행에도 적히지 않은 채 원문을 담고 남는다. 배정을 먼저 커밋하면 구성이 고정되어 같은 키에 같은 바이트를 다시 쓰고, 모든 객체가 올리기 전부터 삭제 목록에 있다.
+**왜 PUT 전에 배정을 커밋하는가.** 객체 키에 내용 해시만 넣으면 재시도가 같은 객체를 쓴다는 보장이 없다. PUT 뒤 죽고 다시 돌 때는 새 묶음이 더 들어와 내용과 해시가 달라지고, 앞 객체는 어느 행에도 적히지 않은 채 원문을 담고 남는다. 배정을 먼저 커밋하면 구성이 고정되어 같은 키에 같은 원문을 다시 쓰고, 모든 객체가 올리기 전부터 삭제 목록에 있다.
+
+**압축 결과는 같은 입력이면 같다.** Java의 gzip 머리글에는 시각이 들어가지 않는다. JDK가 바뀌어 압축 바이트가 달라져도 풀면 같은 원문이고 위치도 압축 전 기준이라, 재시도가 앞 객체를 덮어써도 읽기 결과는 같다.
 
 **왜 회차와 스트림으로 나누는가.** 수동 철회 삭제가 회차와 스트림 단위다. 섞으면 객체 일부만 지울 수 없다. 회원만으로 묶으면 요청이 절반(160분의 1)으로 더 줄지만, 워치 100명에서도 차이는 월 약 4달러다.
 
@@ -125,23 +129,25 @@ CREATE TABLE sensor_batch_raw (
 | 수신 커밋 전 | 아무것도 없음. `STORED`가 나가지 않았다 | 앱 재전송 |
 | 수신 커밋 뒤, 응답 전 | 임시 보관 | 앱 재전송은 `DUPLICATE`, 다음 주기가 올린다 |
 | 배정 커밋 뒤, PUT 전 | 객체 행 있음, 올린 시각 NULL, 원문은 DB | 다음 주기가 같은 키로 PUT |
-| PUT 뒤, 마무리 전 | 위와 같고 S3에 객체가 있음 | 같은 키에 같은 바이트를 다시 PUT |
+| PUT 뒤, 마무리 전 | 위와 같고 S3에 객체가 있음 | 같은 키에 같은 원문을 다시 PUT |
 | 마무리 커밋 뒤 | 묶음 객체 | 없음 |
 
-**실패 처리.** PUT 실패나 해시 불일치는 WARN(회원 ID, 객체 번호, 오류 종류만)을 남기고 다음 객체로 간다. 원문은 DB에 남는다. 세 번 이어 실패하면 S3 장애로 보고 그 주기를 끝낸다(5초 제한 × 수백 개를 기다리지 않는다). 횟수 제한 없이 다음 주기에 다시 한다.
+**실패 처리.** PUT 실패는 WARN(회원 ID, 객체 번호, 오류 종류만)을 남기고 다음 객체로 간다. 원문은 DB에 남는다. 세 번 이어 실패하면 S3 장애로 보고 그 주기를 끝낸다(5초 제한 × 수백 개를 기다리지 않는다). 횟수 제한 없이 다음 주기에 다시 한다. 임시 보관 원문이 해시와 다르면 ERROR를 남기고 올리지도 지우지도 않는다. 이 실패는 세 번에 세지 않는다. 세면 깨진 객체 셋이 앞에서 모든 올리기를 막는다.
 
-두 프로세스가 겹쳐 돌면 `UPDATE ... WHERE sensor_object_id IS NULL`의 반영 건수가 고른 건수와 달라 한쪽 배정이 롤백된다. 올리기가 겹치면 같은 키에 같은 바이트를 두 번 쓴다.
+배정된 묶음이 올리기 전에 모두 지워졌으면 객체 행을 지우고 키를 삭제 작업 큐에 넣는다.
+
+두 프로세스가 겹쳐 돌면 `UPDATE ... WHERE sensor_object_id IS NULL`의 반영 건수가 고른 건수와 달라 한쪽 배정이 롤백된다. 올리기가 겹치면 같은 키에 같은 원문을 두 번 쓴다.
 
 ### 5.3 읽기
 
-새 빈 `SensorRawReader.read(List<SensorBatch>, Executor)`가 묶음 PK별 원문을 돌려준다. 세 읽는 곳이 모두 이것을 쓴다.
+새 빈 `SensorRawReader.read(List<SensorBatch>, Executor)`가 입력과 같은 순서로 원문을 돌려준다. 세 읽는 곳이 모두 이것을 쓴다.
 
 1. `s3_key`가 있으면 그 객체 전체를 읽는다(옛 자료).
 2. 나머지는 `sensor_batch_raw`를 PK 목록으로 한 번에 읽는다.
 3. 거기 없으면 `sensor_object_id`, `object_offset`을 **DB에서 다시 읽는다.** 앞서 조회한 엔티티는 배정 전 값일 수 있다. 마무리 트랜잭션이 「행 삭제」를 배정 커밋 뒤에 하므로, 임시 보관에 없으면 배정 값은 반드시 보인다.
-4. 객체마다 한 번만 GET해 `[object_offset, object_offset + byte_size)`를 잘라내고 `payload_sha256`과 대조한다. 다르면 예외다.
+4. 객체마다 한 번만 GET해 키가 `.gz`로 끝나면 압축을 풀고 `[object_offset, object_offset + byte_size)`를 잘라내고 `payload_sha256`과 대조한다. 압축이 깨졌거나 해시가 다르면 예외다. 일부만 돌려주지 않는다.
 
-범위 읽기(Range)는 쓰지 않는다. 세 곳 모두 이어진 시간의 묶음을 함께 읽으므로 객체 전체(보통 IMU 약 410KB, 심박 약 50KB)를 한 번 받는 편이 요청 수가 적다.
+범위 읽기(Range)는 쓰지 않는다. 세 곳 모두 이어진 시간의 묶음을 함께 읽으므로 객체 전체(압축 전 IMU 약 410KB, 심박 약 50KB)를 한 번 받는 편이 요청 수가 적다. 압축 객체는 중간부터 읽을 수도 없다.
 
 | 읽는 곳 | 바뀌는 점 |
 | --- | --- |
@@ -156,6 +162,7 @@ CREATE TABLE sensor_batch_raw (
 - `SENSOR_BATCH`: 옛 키가 있는 행만 S3에서 먼저 지운다. 빈 키는 S3 호출에서 빼고 행만 지운다. 임시 보관에 남은 원문은 딸린 삭제 문장으로 먼저 지운다.
 - `SENSOR_OBJECT`: `created_at` 30일, 참가자 제외 조건은 `sensor_batch`와 같다. 추가 조건은 「가리키는 `sensor_batch` 행이 없음」이다. 기존 `objectKeyColumn` 경로가 S3를 먼저 지우고 성공한 행만 지운다.
 - 참조 확인은 `(SELECT MIN(sensor_batch_id) ... WHERE sensor_object_id = ...) IS NULL`로 쓴다. `NOT EXISTS`는 MySQL 8.0이 인덱스 전체를 훑는 계획을 골랐다(약 195만 행). 이 식은 객체마다 인덱스를 한 번 찾는다(11절).
+- 빈 키는 `DeleteObjects`에도 삭제 작업 큐에도 넣지 않는다.
 - 한 객체의 일부 묶음만 기간이 지난 경우 묶음 행이 먼저 사라지고 객체는 마지막 묶음까지 지워진 뒤 지워진다. 객체는 묶음보다 최대 5분 늦게 만들어져, 03:30 정리의 경계에 걸린 객체는 하루 늦게 지워진다.
 - `dry-run`에서는 묶음 행이 남아 있어 `sensor_object` 대상이 0건으로 세진다.
 
@@ -175,6 +182,7 @@ CREATE TABLE sensor_batch_raw (
 | --- | --- | --- |
 | `s3.request{op=put\|get, result=ok\|error}` | Timer | `uploadBytes`, `downloadBytes`의 호출 수와 시간. 지금 이 둘은 센서만 쓴다. SDK 내부 재시도는 한 번으로 세진다 |
 | `sensor.raw.store{mode=object\|staged}` | Timer | 수신에서 원문과 인덱스를 저장하는 구간. 심박 판정 시간은 넣지 않는다 |
+| `sensor.raw.bundle.bytes{stage=raw\|stored}` | Counter | 올린 객체의 압축 전과 후 바이트. 둘의 비가 실제 자료의 압축률이다 |
 | `sensor.raw.staged.rows` | Gauge | 임시 보관 행 수(주기 끝에 갱신) |
 | `sensor.raw.staged.oldest.age` | Gauge(초) | 가장 오래된 임시 보관 행의 나이. 정상은 약 5분 이하 |
 | `sensor.raw.bundle.idle` | Gauge(초) | 마지막으로 주기를 끝낸 뒤 지난 시간. 스레드가 멈추면 앞의 두 값이 굳으므로 필요하다 |
@@ -214,6 +222,9 @@ Grafana 경보는 「가장 오래된 행 30분 초과 또는 주기 끝 뒤 30�
 - [ ] 14. 빈 MySQL에 V1~V25를 적용하면 Hibernate 검증을 통과한다.
 - [ ] 15. 5.5절 지표가 기록되고, 로그에 원문과 센서 값이 없다.
 - [ ] 16. `./gradlew :backend:widyu-api:test`가 통과한다.
+- [ ] 17. 압축한 묶음 객체에서 읽은 원문이 공백과 필드 순서가 다른 본문, 한글, 모르는 필드에서 보낸 바이트와 같다.
+- [ ] 18. 같은 배정을 두 번 올려도 읽기 결과가 같다.
+- [ ] 19. 압축이 깨진 객체를 읽으면 예외이고, 다른 객체에 든 묶음의 결과에 섞이지 않는다.
 
 ## 8. DB 부담과 비용
 
@@ -244,9 +255,17 @@ Grafana 경보는 「가장 오래된 행 30분 초과 또는 주기 끝 뒤 30�
 
 ## 9. 전환, 되돌리기, 한계
 
-**전환.** (1) 설정을 끈 채 배포해 읽기, 삭제, 지표가 정상인지 보고 전 기준값을 잰다. (2) 개발 MySQL의 binlog 설정을 바꾼다(MySQL 재시작). (3) `SENSOR_RAW_BUNDLE_ENABLED=true`로 켠다. (4) 임시 보관 나이와 PUT 수를 확인한다.
+**켜기 전에 할 일.** 기본값이 꺼짐이라 머지와 배포는 아래를 기다리지 않는다.
 
-**되돌리기.** 설정을 끄면 새 묶음부터 지금 방식이다. **한 번이라도 켠 뒤에는 PR 1(12절)보다 앞선 코드로 되돌리지 않는다.** 그 코드는 빈 `s3_key`를 읽지 못하고 묶음 객체를 지울 줄 모른다. PR 1 배포본까지는 되돌려도 읽기와 삭제가 된다. 다만 올리기 작업이 없어 임시 보관분이 DB에 그대로 남는다.
+1. 10절 미결정 1~3번을 정한다.
+2. 설정을 끈 채 배포해 `s3_request_seconds_count{op="put"}`, `sensor_raw_store_seconds{mode="object"}`, 센서 ACK, CPU의 전 기준값을 하루 이상 모은다.
+3. MySQL binlog를 바꾼다. 지금 값은 `SELECT @@binlog_row_image, @@binlog_expire_logs_seconds;`로 본다.
+   - 개발 서버: `docker-compose.dev.yml`의 MySQL `command`에 `--binlog-row-image=MINIMAL`, `--binlog-expire-logs-seconds=259200`을 더한다. MySQL 컨테이너가 다시 만들어지므로 서비스가 잠시 끊긴다. 바꾸기 전에 디스크 여유(`df -h`)를 본다.
+   - 운영 RDS: 파라미터 그룹에서 `binlog_row_image=MINIMAL`로 만들고, 자동 백업 보관 기간을 정한다.
+4. `/home/ec2-user/.env`에 `SENSOR_RAW_BUNDLE_ENABLED=true`를 넣고 API를 다시 띄운다.
+5. 10분 뒤 `sensor_raw_staged_oldest_age_seconds`가 약 300초 이하로 오르내리는지, `sensor_raw_bundle_bytes_total`이 느는지, CPU가 전보다 크게 늘지 않았는지 본다. CPU가 문제면 끈다.
+
+**되돌리기.** 설정을 끄면 새 묶음부터 지금 방식이다. **한 번이라도 켠 뒤에는 PR 1(12절)보다 앞선 코드로 되돌리지 않는다.** 그 코드는 빈 `s3_key`를 읽지 못하고 묶음 객체를 지울 줄 모른다. PR 1에 압축을 푸는 읽기가 들어 있어 PR 1 배포본까지는 되돌려도 읽기와 삭제가 된다. 다만 올리기 작업이 없어 임시 보관분이 DB에 그대로 남는다.
 
 **한계**
 - `STORED` 뒤 S3에 올라가기까지(보통 5분, S3 장애면 그동안) 원문은 MySQL 한 곳에만 있다. 앱이나 DB 프로세스가 죽어도 남지만(`innodb_flush_log_at_trx_commit=1`, `sync_binlog=1`), DB 디스크를 잃으면 백업 시점 뒤의 원문이 사라진다. 인덱스 행은 지금도 같은 조건이다.
@@ -262,6 +281,7 @@ Grafana 경보는 「가장 오래된 행 30분 초과 또는 주기 끝 뒤 30�
 | 서버 디스크 파일 | 버림. 인덱스 행과 한 트랜잭션으로 묶이지 않고, 서버가 여러 대가 되면 다른 서버가 읽지 못한다 |
 | 내용 해시 키, 배정 없이 PUT | 버림. 재시도 때 구성이 달라져 목록에 없는 객체가 남는다(5.2절) |
 | 응답을 1~2초 미루고 여러 회원을 한 객체로 PUT | 버림. DB 원문이 필요 없지만 한 객체에 여러 회원이 섞여 탈퇴, 철회 삭제를 할 수 없고 센서 스레드가 그동안 묶인다 |
+| 압축하지 않고 올리기 | 버림. 요청 수를 줄인 뒤에는 보관 요금이 더 크다(100명, 30일이면 압축 전 약 400GB, 월 약 10달러). 읽을 때 해시를 대조하므로 받은 바이트가 그대로 복원된다 |
 | 원문을 MySQL에 계속 저장 | 버림(ADR-0030 대안 1 유지). 100명에서 30일치 약 400GB다 |
 | 임시 표를 번갈아 쓰고 `TRUNCATE` | 버림. 삭제 기록을 줄이지만 `MINIMAL`로 묶음당 44바이트라 표 두 개를 둘 이유가 없다 |
 
@@ -288,9 +308,11 @@ Grafana 경보는 「가장 오래된 행 30분 초과 또는 주기 끝 뒤 30�
 - `sensor_batch` 약 200만 행(행과 인덱스 합쳐 932바이트)에서 칸 추가 0.37초, 인덱스 추가 2.91초, `s3_key` NULL 허용 변경 69.97초.
 - 실제 앱, S3, RDS, 개발 서버에서는 재지 않았다.
 
-## 12. 구현 계획
+## 12. 구현
 
-PR 두 개로 나눈다. 첫 PR은 켤 수 없는 상태라 단독으로 배포해도 동작이 같다.
+PR 두 개로 나눈다. 첫 PR에는 켜는 설정이 없어 단독으로 배포해도 저장 방식이 같다.
+
+설계와 달라진 점: 압축을 푸는 읽기는 PR 1에 넣었다(9절 되돌리기). 개발 MySQL의 binlog 설정은 바꾸지 않고 9절 절차로 남겼다. 배정은 객체마다 한 트랜잭션이다.
 
 | 순서 | 커밋 | 바꿀 파일 |
 | --- | --- | --- |
@@ -298,19 +320,19 @@ PR 두 개로 나눈다. 첫 PR은 켤 수 없는 상태라 단독으로 배포�
 | PR 1-2 | 스키마와 엔티티 | `V25`, `SensorBatch`, `SensorObject`, `SensorBatchRaw`, 리포지토리, ERD |
 | PR 1-3 | 세 상태를 읽는 `SensorRawReader`와 읽는 곳 전환 | `RunExportAssembler`, `SensorWindowExportService`, `FallAssessmentService` |
 | PR 1-4 | 삭제 경로 | `RetentionTarget`, `RetentionPurgeService`, `WithdrawnMemberPurgeStep`, `WithdrawnMemberPurgeRepository`, `MemberRepository`, `study-withdrawal-procedure.md` |
-| PR 2-1 | 임시 보관 수신과 설정 | `SensorRawStore`, `SensorBatchService`, `HeartRateBatchIngest`, `SensorProperties`, `application-sensor.yml` |
-| PR 2-2 | 올리기 작업과 지표, 경보, binlog 설정 | `SensorRawBundler`, `alert-rules.yml`, `docker-compose.yml`, `docker-compose.dev.yml` |
+| PR 2-1 | 임시 보관 수신과 설정 | `SensorRawStore`, `SensorBatchService`, `HeartRateBatchIngest`, `application-sensor.yml`, `docker-compose.yml` |
+| PR 2-2 | 압축해 올리는 작업과 지표, 경보 | `SensorRawBundler`, `alert-rules.yml`, `docs/architecture/alerting.md` |
 | PR 2-3 | 문서 | LLD-0041, 0047, 0050, 0051, 0108, 0136, 0187의 가리키는 문장, `backend/CLAUDE.md` |
 
 테스트
 
 | 테스트 | 인수조건 |
 | --- | --- |
-| `SensorRawReaderTest`(H2) | 3, 9, 10 |
-| `SensorRawBundlerTest`(H2, 메모리 S3 대역. PUT 수와 바이트를 확인하고 지점별로 실패시킨다) | 5, 6, 7, 8, 13 |
+| `SensorRawReaderTest`(H2) | 3, 10, 17, 19 |
+| `SensorRawBundlerTest`(H2, 메모리 S3 대역. PUT 수와 바이트를 확인하고 지점별로 실패시킨다) | 1, 5, 6, 7, 8, 12, 13, 15, 18 |
 | `SensorRawBundleMySqlTest`(일회용 MySQL, 기존 `*MySqlTest`처럼 환경변수로 켠다) | 1, 2, 4 |
-| 기존 `SensorBatchServiceTest`, `RunExportAssemblerTest`, `SensorWindowExportServiceTest`, `FallAssessmentServiceTest`에 새 상태 추가 | 1, 9 |
-| 기존 `RetentionPurgeServiceTest`, `RetentionPurgeRepositoryTest`, `WithdrawnMemberPurgeServiceTest`에 추가 | 11, 12 |
+| 기존 `RunExportAssemblerTest`, `SensorWindowExportServiceTest`, `FallAssessmentServiceTest`에 세 상태가 섞인 입력 추가 | 9 |
+| 기존 `RetentionPurgeServiceTest`, `RetentionPurgeRepositoryTest`, `WithdrawnMemberPurgeServiceTest`에 추가. 빈 키가 S3와 삭제 작업에 들어가지 않는지도 본다 | 11, 12 |
 | `FlywayMigrationMySqlTest` | 14 |
 
 측정: 설정을 끈 상태와 켠 상태에서 같은 입력을 넣고 `s3.request{op=put}` 건수, `sensor.raw.store` 평균과 p95, 센서 ACK p95, API와 MySQL CPU를 비교한다. 부하 도구는 2026-12 개발 서버 수용 한계 측정의 k6 시나리오(워치 포함, 5분 주기가 두 번 이상 들어가게 15분 유지)를 쓴다. 개발 서버 실행은 사용자 승인 뒤에 한다.
