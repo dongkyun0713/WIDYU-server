@@ -37,6 +37,7 @@ import com.widyu.sensor.dto.request.SensorBatchRequest;
 import com.widyu.sensor.dto.response.SensorBatchResult;
 import com.widyu.sensor.dto.response.SensorBatchResultResponse;
 import com.widyu.sensor.repository.SensorBatchRepository;
+import com.widyu.sensor.repository.SensorRawRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -53,6 +54,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("SensorBatchService 단위 테스트")
@@ -1598,7 +1600,8 @@ class SensorBatchServiceTest {
                 activityStateService,
                 collectionRunService,
                 memberRepository,
-                new SensorRawStore(s3Service, sensorBatchRepository, meterRegistry),
+                new SensorRawStore(s3Service, sensorBatchRepository, org.mockito.Mockito.mock(SensorRawRepository.class),
+                        org.mockito.Mockito.mock(PlatformTransactionManager.class), meterRegistry, false),
                 VALIDATOR,
                 properties,
                 new ObjectMapper(),

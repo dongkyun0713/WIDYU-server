@@ -108,6 +108,7 @@ services:
       AI_SERVER_URL: ${AI_SERVER_URL:-http://widyu-ai:5000}
 
       # 위급 후속 설문과 응답 보상 (LLD-0180). .env에 없으면 꺼진다.
+      SENSOR_RAW_BUNDLE_ENABLED: ${SENSOR_RAW_BUNDLE_ENABLED:-false}
       SENSOR_FOLLOWUP_ENABLED: ${SENSOR_FOLLOWUP_ENABLED:-false}
       SENSOR_FOLLOWUP_REWARD_ENABLED: ${SENSOR_FOLLOWUP_REWARD_ENABLED:-false}
       # 어르신 설문 닫기 허용 (LLD-0209). 실증 기간은 false, 정식 배포 때 true.

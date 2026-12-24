@@ -307,7 +307,7 @@ public class SensorBatchService {
             SensorBatch savedBatch = toEntity(member, request, payload, payloadSha256, uploaded.objectKey(),
                     attribution, configMismatch, serverReceivedAtMs, acceptedAtMs, persistedAtMs, validatedBatch,
                     channel);
-            sensorRawStore.save(savedBatch, uploaded);
+            sensorRawStore.save(savedBatch, payload, uploaded);
             detectImpact(savedBatch, request);
             // 실패해도 예외를 던지지 않는다. 묶음 저장과 응답은 그대로다(LLD-0138 6절).
             activityStateService.record(memberId, request.batchId(), request.stream(), request.clock(), request.acc(),

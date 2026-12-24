@@ -27,6 +27,7 @@ import com.widyu.sensor.SensorIngestChannel;
 import com.widyu.sensor.dto.response.SensorBatchResult;
 import com.widyu.sensor.dto.response.SensorBatchResultResponse;
 import com.widyu.sensor.repository.SensorBatchRepository;
+import com.widyu.sensor.repository.SensorRawRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** IMU 묶음의 기압 축(LLD-0212). 가속도 묶음 테스트와 같은 경로를 탄다. */
 @ExtendWith(MockitoExtension.class)
@@ -219,7 +221,8 @@ class SensorBatchBaroTest {
                 activityStateService,
                 collectionRunService,
                 memberRepository,
-                new SensorRawStore(s3Service, sensorBatchRepository, new SimpleMeterRegistry()),
+                new SensorRawStore(s3Service, sensorBatchRepository, org.mockito.Mockito.mock(SensorRawRepository.class),
+                        org.mockito.Mockito.mock(PlatformTransactionManager.class), new SimpleMeterRegistry(), false),
                 VALIDATOR,
                 SensorConfigFixture.properties(),
                 new ObjectMapper(),

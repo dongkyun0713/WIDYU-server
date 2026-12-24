@@ -30,7 +30,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 /**
  * 심박 배치 수집 경로(LLD-0047). {@link SensorBatchService}가 {@code stream: "hr"} 본문을 넘긴다.
- * IMU와 같이 받은 원문 바이트를 그대로 S3에 올리고, 샘플 행을 인덱스 행보다 먼저 저장한다(ADR-0031 결정 4).
+ * IMU와 같이 받은 원문 바이트를 그대로 저장하고({@link SensorRawStore}), 샘플 행을 인덱스 행보다 먼저 저장한다(ADR-0031 결정 4).
  * 심박 수치·판정 상태·AI 응답은 어떤 로그 레벨에도 남기지 않는다(#639).
  */
 @Slf4j
@@ -103,7 +103,7 @@ final class HeartRateBatchIngest {
                 attribution, measuredAtStartMs, measuredAtEndMs, serverReceivedAtMs, acceptedAtMs, persistedAtMs,
                 channel);
         try {
-            sensorRawStore.save(batch, uploaded);
+            sensorRawStore.save(batch, payload, uploaded);
         } catch (DataIntegrityViolationException e) {
             Optional<SensorBatch> concurrentlyStored = sensorBatchRepository.findByBatchId(request.batchId());
             if (concurrentlyStored.isEmpty()) {
