@@ -194,7 +194,6 @@ public class SensorRawBundler {
         for (PendingObject object : objects) {
             try {
                 upload(object);
-                consecutiveFailures = 0;
             } catch (BusinessException e) {
                 consecutiveFailures++;
                 log.warn("센서 원문 묶음 S3 올리기 실패: memberId={}, sensorObjectId={}, errorType={}",
@@ -233,6 +232,7 @@ public class SensorRawBundler {
             });
             throw e;
         }
+        consecutiveFailures = 0;
         transaction.executeWithoutResult(status -> finish(object, batches));
         meterRegistry.counter(BYTES_METRIC, "stage", "raw").increment(raw.length);
         meterRegistry.counter(BYTES_METRIC, "stage", "stored").increment(compressed.length);

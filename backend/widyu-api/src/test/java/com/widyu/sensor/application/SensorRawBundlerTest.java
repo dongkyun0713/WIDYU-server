@@ -251,6 +251,27 @@ class SensorRawBundlerTest {
     }
 
     @Test
+    @DisplayName("PUT 실패 사이에 묶음이 모두 지워진 객체가 끼어도 이어진 실패로 세어 주기를 끝낸다")
+    void PUT_실패_사이에_빈_객체가_끼어도_이어진_실패로_센다() {
+        // given: 앞 주기에 객체 셋이 남았고 가운데 객체의 묶음은 그 뒤 지워졌다
+        List<SensorBatch> batches = new ArrayList<>();
+        for (int index = 0; index < 5; index++) {
+            batches.add(send(member, IMU, "run-" + index));
+        }
+        failUploads(Integer.MAX_VALUE, false);
+        SensorRawBundler bundler = bundler();
+        bundler.runCycle();
+        jdbc.update("DELETE FROM sensor_batch_raw WHERE sensor_batch_id = ?", batches.get(2).getId());
+        jdbc.update("DELETE FROM sensor_batch WHERE sensor_batch_id = ?", batches.get(2).getId());
+
+        // when
+        bundler.runCycle();
+
+        // then: 두 주기 모두 PUT 세 번에서 멈춘다(빈 객체는 PUT을 하지 않는다)
+        then(s3Service).should(times(6)).uploadBytes(anyString(), any(), anyString());
+    }
+
+    @Test
     @DisplayName("임시 보관 원문이 해시와 다르면 올리지도 지우지도 않고 다른 객체는 올린다")
     void 원문이_해시와_다르면_올리지_않고_다른_객체는_올린다() {
         // given: 깨진 객체가 S3 장애 기준(3)보다 많다
