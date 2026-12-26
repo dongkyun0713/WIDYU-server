@@ -9,6 +9,9 @@ x-logging: &logging
     max-file: "3"
     tag: "{{.Name}}"
 
+volumes:
+  promtail_data:
+
 services:
   # Spring API (운영 설정 오버라이드)
   widyu-api:
@@ -186,6 +189,3 @@ services:
       - ./monitoring/promtail/promtail-config.prod.yml:/etc/promtail/config.yml:ro
       - promtail_data:/promtail
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
-
-volumes:
-  promtail_data:
