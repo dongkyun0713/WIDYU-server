@@ -1,6 +1,6 @@
 name: Harness
 
-# 하네스, 문서 인덱스, CI 스크립트, 알림 계약 스크립트 테스트와 바뀐 줄의 Java 규칙 검사를 돌린다.
+# 하네스, 문서 인덱스, CI 스크립트, 알림 계약, 운영 점검 스크립트 테스트와 바뀐 줄의 Java 규칙 검사를 돌린다.
 # ponytail: 워크플로 paths 조건이라 해당 경로가 안 바뀌면 체크 자체가 생기지 않는다. 이 잡을 필수 체크로 지정하면
 # 대기 상태로 남아 머지를 막으므로, 그때는 변경 감지 잡과 잡 단위 if로 바꾼다.
 on:
@@ -12,6 +12,7 @@ on:
       - 'scripts/docs/**'
       - 'scripts/ci/**'
       - 'scripts/contract/**'
+      - 'scripts/ops/**'
       - 'docs/**'
       - 'backend/**/*.java'
       - '.github/workflows/harness.yml'
@@ -26,6 +27,7 @@ on:
       - 'scripts/docs/**'
       - 'scripts/ci/**'
       - 'scripts/contract/**'
+      - 'scripts/ops/**'
       - 'docs/**'
       - 'backend/**/*.java'
       - '.github/workflows/harness.yml'
@@ -57,6 +59,8 @@ jobs:
         run: python3 -m unittest discover -s scripts/ci -p 'test_notify_slack_merged_pr.py'
       - name: Production deploy SSH access tests
         run: python3 -m unittest discover -s scripts/ci -p 'test_deploy_ssh_access.py'
+      - name: Production read-only check script tests
+        run: python3 -m unittest discover -s scripts/ops -p 'test_*.py'
       - name: Java rules for changed lines
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}

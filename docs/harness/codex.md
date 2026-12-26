@@ -9,7 +9,7 @@ Codex가 기본 구현 에이전트다. 기존 ADR → LLD → 테스트 시나�
 | [루트 AGENTS.md](../../AGENTS.md) | 공통 작업 순서·구조·완료 기준 |
 | [backend/AGENTS.md](../../backend/AGENTS.md) | 기존 도메인 지도·불변식·테스트 규칙 |
 | [admin/AGENTS.md](../../admin/AGENTS.md) | React 대시보드 실행·검증 |
-| [.agents/skills](../../.agents/skills) | issue / implement / review / commit / pr / write의 원본 |
+| [.agents/skills](../../.agents/skills) | issue / implement / review / commit / pr / write / ops의 원본 |
 | [.codex/config.toml](../../.codex/config.toml) | Codex 훅 설정 |
 | [scripts/harness](../../scripts/harness) | 공통 검사와 Codex/Claude 어댑터 |
 | CLAUDE.md, backend/CLAUDE.md, admin/CLAUDE.md | 기존 상세 내용을 보존한 Claude 전용 지침 |
