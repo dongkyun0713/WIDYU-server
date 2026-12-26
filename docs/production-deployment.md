@@ -129,7 +129,7 @@ Prometheus, Grafana, Loki와 수집기 Node Exporter, Promtail을 기본 기동�
 
 **로그**: API와 판정 서버의 로그를 Loki에 30일 보관한다. Grafana의 Explore에서 `{service="widyu-api-prod"}`로 조회하고, 오류는 `|= " ERROR "`나 응답의 traceId로 좁힌다. Nginx 로그에는 이용자 IP가 있어 Loki에 넣지 않으며 서버의 `docker logs widyu-nginx-prod`로만 본다. 모든 컨테이너 로그에 크기 상한이 있다. Prometheus는 30일이나 2GB 중 먼저 닿는 쪽까지 보관한다.
 
-**알림**: Grafana가 규칙 20개를 평가해 Discord로 바로 보낸다. 조건과 임계값은 [LLD-0234 5절](lld/LLD-0234-prod-observability.md#5-알림)에 있다. 환경 파일의 `DISCORD_WEBHOOK_URL`은 필수이며 개발 서버와 다른 채널의 주소를 쓴다. 비거나 형식이 틀리면 배포가 컨테이너를 바꾸기 전에 실패한다. 첫 배포 뒤 Grafana의 Alerting → Contact points에서 시험 메시지를 보내 수신을 확인한다. 서버 전체가 멈추면 Grafana도 멈춰 알림이 오지 않으므로 서버 밖의 감시가 따로 필요하다. RDS와 CPU 크레딧은 CloudWatch에서 본다.
+**알림**: Grafana가 규칙 20개를 평가해 Discord로 바로 보낸다. 조건과 임계값은 [LLD-0234 5절](lld/LLD-0234-prod-observability.md#5-알림)에 있다. 환경 파일의 `DISCORD_WEBHOOK_URL`은 필수이며 개발 서버와 다른 채널의 주소를 쓴다. 비거나 형식이 틀리면 배포가 컨테이너를 바꾸기 전에 실패한다. 첫 배포 뒤 Grafana의 Alerting → Contact points에서 시험 메시지를 보내 수신을 확인한다. 서버 전체가 멈추면 Grafana도 멈추므로 GitHub Actions의 `Uptime`이 서버 밖에서 약 5분 간격으로 상태를 확인하고, 상태가 바뀔 때만 배포 알림 채널로 알린다. 저장소 변수(production Environment가 아님) `UPTIME_HEALTH_URL`에 `https://운영도메인/actuator/health`를 넣어야 켜지고, 지우면 멈춘다. 예약 실행은 늦어지거나 빠질 수 있다([LLD-0237](lld/LLD-0237-external-uptime-check.md)). RDS와 CPU 크레딧은 CloudWatch에서 본다.
 
 **정리**: 배포가 성공하면 지금 배포와 직전에 성공한 배포만 남기고 이전 API 이미지와 릴리스 폴더를 지운다. 볼륨과 판정 서버 이미지는 지우지 않는다. 판정 서버 이미지는 서버가 다시 받을 수 없으므로 `docker image prune -a`를 쓰지 않는다. 성공한 배포의 기록은 `/home/ec2-user/widyu/releases/.successful`에 있다.
 

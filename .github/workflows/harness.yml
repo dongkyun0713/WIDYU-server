@@ -17,6 +17,7 @@ on:
       - 'backend/**/*.java'
       - '.github/workflows/harness.yml'
       - '.github/workflows/deploy-prod.yml'
+      - '.github/workflows/uptime.yml'
   push:
     branches:
       - feature/*
@@ -32,6 +33,7 @@ on:
       - 'backend/**/*.java'
       - '.github/workflows/harness.yml'
       - '.github/workflows/deploy-prod.yml'
+      - '.github/workflows/uptime.yml'
 
 jobs:
   harness:
@@ -59,6 +61,8 @@ jobs:
         run: python3 -m unittest discover -s scripts/ci -p 'test_notify_slack_merged_pr.py'
       - name: Production deploy SSH access tests
         run: python3 -m unittest discover -s scripts/ci -p 'test_deploy_ssh_access.py'
+      - name: Uptime check tests
+        run: python3 -m unittest discover -s scripts/ci -p 'test_uptime_check.py'
       - name: Production read-only check script tests
         run: python3 -m unittest discover -s scripts/ops -p 'test_*.py'
       - name: Java rules for changed lines
