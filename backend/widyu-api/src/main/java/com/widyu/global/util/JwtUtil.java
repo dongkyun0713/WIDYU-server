@@ -233,7 +233,7 @@ public class JwtUtil {
     // 서명 키만으로 종류를 가르면 비밀값을 같게 설정했을 때 다른 종류의 토큰이 통과한다.
     // 발급 때 서명된 헤더에 넣은 type으로 종류를 확인한다 (LLD-0148)
     private Jws<Claims> parseTokenClaims(String token, Key key, TokenType expectedType) {
-        Jws<Claims> claims = Jwts.parserBuilder()
+        Jws<Claims> claims = Jwts.parser()
                 .setSigningKey(key)
                 .build()
                 .parseClaimsJws(token);
