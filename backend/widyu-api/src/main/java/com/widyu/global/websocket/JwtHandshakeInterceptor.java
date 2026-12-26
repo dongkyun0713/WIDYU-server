@@ -1,5 +1,6 @@
 package com.widyu.global.websocket;
 
+import com.widyu.global.filter.TraceIdFilter;
 import com.widyu.global.security.ActiveMemberValidator;
 import com.widyu.member.MemberRole;
 import java.util.Map;
@@ -8,6 +9,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.stereotype.Component;
@@ -28,6 +30,11 @@ public class JwtHandshakeInterceptor implements HandshakeInterceptor {
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                     WebSocketHandler wsHandler, Map<String, Object> attributes) {
+        // 이 연결의 메시지 처리 로그에 핸드셰이크 요청의 ID를 붙인다(WebSocketConfig, LLD-0238).
+        String traceId = MDC.get(TraceIdFilter.TRACE_ID);
+        if (traceId != null) {
+            attributes.put(TraceIdFilter.TRACE_ID, traceId);
+        }
         return authenticateWithWsToken(extractTokenFromQuery(request.getURI().getQuery()), attributes);
     }
 

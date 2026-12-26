@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -104,6 +105,30 @@ class AsyncConfigTest {
         assertThat(interrupted.get()).isTrue();
         assertThat(queuedRan.get()).isFalse();
         assertThat(output).contains("droppedQueued=1");
+    }
+
+    @Test
+    @DisplayName("비동기 작업은 맡긴 요청의 traceId로 실행하고 다음 작업에 남기지 않는다")
+    void 비동기_작업은_맡긴_요청의_traceId로_실행하고_다음_작업에_남기지_않는다() throws Exception {
+        // given
+        ThreadPoolTaskExecutor executor = tinyConfig(new SimpleMeterRegistry()).defaultAsyncExecutor();
+        executor.initialize();
+
+        // when
+        String inRequest;
+        String outsideRequest;
+        try {
+            try (MDC.MDCCloseable ignored = MDC.putCloseable("traceId", "req-1")) {
+                inRequest = executor.submit(() -> MDC.get("traceId")).get(5, TimeUnit.SECONDS);
+            }
+            outsideRequest = executor.submit(() -> MDC.get("traceId")).get(5, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdown();
+        }
+
+        // then
+        assertThat(inRequest).isEqualTo("req-1");
+        assertThat(outsideRequest).isNull();
     }
 
     /** 스레드 1개·대기열 1칸인 설정. */

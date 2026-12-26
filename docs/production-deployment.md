@@ -127,7 +127,13 @@ Actions의 Deploy production에서 배포 ref를 선택해 실행한다. 릴리�
 
 Prometheus, Grafana, Loki와 수집기 Node Exporter, Promtail을 기본 기동한다. 데이터 볼륨은 배포 간 유지한다. 메모리 상한은 Grafana 512MB, Loki와 Prometheus 각각 384MB, Promtail 128MB, Node Exporter 64MB다. 상한에 닿으면 해당 컨테이너만 재시작되고 Discord로 알린다. 운영 환경 파일에 기본값 admin이 아닌 강한 GRAFANA_ADMIN_PASSWORD를 설정한다. 기존 Grafana 볼륨이 있으면 환경변수 변경만으로 기존 계정 비밀번호가 바뀌지 않으므로 Grafana에서 따로 바꾼다.
 
-**로그**: API와 판정 서버의 로그를 Loki에 30일 보관한다. Grafana의 Explore에서 `{service="widyu-api-prod"}`로 조회하고, 오류는 `|= " ERROR "`나 응답의 traceId로 좁힌다. Nginx 로그에는 이용자 IP가 있어 Loki에 넣지 않으며 서버의 `docker logs widyu-nginx-prod`로만 본다. 모든 컨테이너 로그에 크기 상한이 있다. Prometheus는 30일이나 2GB 중 먼저 닿는 쪽까지 보관한다.
+**로그**: API와 판정 서버의 로그를 Loki에 30일 보관한다. Grafana의 Explore에서 `{service="widyu-api-prod"}`로 조회하고, 오류는 `|= " ERROR "`나 응답의 traceId로 좁힌다. Nginx는 이용자 IP와 경로를 뺀 접속 줄만 넣는다. 원본은 서버의 `docker logs widyu-nginx-prod`로 본다. 모든 컨테이너 로그에 크기 상한이 있다. Prometheus는 30일이나 2GB 중 먼저 닿는 쪽까지 보관한다.
+
+**요청 하나 따라가기**: 응답 헤더 `X-Trace-Id`나 오류 JSON의 `traceId`를 아래 `<ID>`에 넣으면 Nginx 줄(`rid=`)과 앱 줄(`traceId=`)이 함께 나온다. Nginx 줄만 나오면 앱이 로그를 남기지 않은 요청이거나(성공, 토큰 오류 401) 앱까지 가지 않은 요청(`urt=-`)이다. 규칙은 [LLD-0238](lld/LLD-0238-request-id-tracing.md)에 있다.
+
+```logql
+{service=~"widyu-(api|nginx)-prod"} |= "<ID>"
+```
 
 **알림**: Grafana가 규칙 20개를 평가해 Discord로 바로 보낸다. 조건과 임계값은 [LLD-0234 5절](lld/LLD-0234-prod-observability.md#5-알림)에 있다. 환경 파일의 `DISCORD_WEBHOOK_URL`은 필수이며 개발 서버와 다른 채널의 주소를 쓴다. 비거나 형식이 틀리면 배포가 컨테이너를 바꾸기 전에 실패한다. 첫 배포 뒤 Grafana의 Alerting → Contact points에서 시험 메시지를 보내 수신을 확인한다. 서버 전체가 멈추면 Grafana도 멈춰 알림이 오지 않으므로 서버 밖의 감시가 따로 필요하다. RDS와 CPU 크레딧은 CloudWatch에서 본다.
 

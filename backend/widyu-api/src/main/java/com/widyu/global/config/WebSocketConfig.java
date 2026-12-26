@@ -1,10 +1,12 @@
 package com.widyu.global.config;
 
+import com.widyu.global.filter.TraceIdFilter;
 import com.widyu.global.websocket.FamilyTopicOutboundInterceptor;
 import com.widyu.global.websocket.JwtChannelInterceptor;
 import com.widyu.global.websocket.JwtHandshakeInterceptor;
 import com.widyu.global.websocket.MemberWebSocketSessions;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -13,6 +15,7 @@ import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
@@ -87,6 +90,20 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 // 탈퇴하면 커밋 뒤 이 연결을 닫는다(LLD-0186).
                 memberWebSocketSessions.register(session);
                 super.afterConnectionEstablished(session);
+            }
+
+            /** 메시지는 HTTP 요청이 아니라 필터를 거치지 않는다. 핸드셰이크 요청의 ID를 써 수신 실행기까지 넘긴다(LLD-0238). */
+            @Override
+            public void handleMessage(WebSocketSession session, WebSocketMessage<?> message) throws Exception {
+                // SockJS의 HTTP 전송은 요청마다 필터가 이미 ID를 넣는다.
+                if (MDC.get(TraceIdFilter.TRACE_ID) != null
+                        || !(session.getAttributes().get(TraceIdFilter.TRACE_ID) instanceof String traceId)) {
+                    super.handleMessage(session, message);
+                    return;
+                }
+                try (MDC.MDCCloseable ignored = MDC.putCloseable(TraceIdFilter.TRACE_ID, traceId)) {
+                    super.handleMessage(session, message);
+                }
             }
 
             @Override

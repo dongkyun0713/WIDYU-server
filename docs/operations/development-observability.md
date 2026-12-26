@@ -65,7 +65,7 @@ SSH 출력의 단계 신호를 runner에서 중계하므로 기존 `DISCORD_DEPL
 {service="widyu-api-dev", environment="dev"} |= "ERROR"
 ```
 
-응답의 `X-Trace-Id` 또는 JSON `traceId`를 복사해 로그 본문에서 검색한다.
+응답의 `X-Trace-Id` 또는 JSON `traceId`를 복사해 로그 본문에서 검색한다. 같은 값이 Nginx 접속 로그에는 `rid=`로 남는다. 개발 Nginx 로그는 Loki에 없으므로 서버에서 본다.
 
 개발 서버의 5xx 응답에는 프론트 진단용 `debug.exceptionType`, `debug.requestUri`가 포함된다. 예외 메시지와 스택 트레이스는 응답에 노출하지 않으므로 `traceId`로 Grafana 로그를 연다.
 
