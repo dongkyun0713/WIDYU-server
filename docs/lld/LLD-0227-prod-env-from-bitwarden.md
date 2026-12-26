@@ -5,8 +5,8 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 상태 | Review (구현 #1301) |
-| Issue | #1301 |
+| 상태 | Review (구현 #1301, 사전 검사 보강 #1308, ver3 서버 기동 #1309) |
+| Issue | #1301, #1308, #1309 |
 | 관련 ADR | [ADR-0023](../adr/ADR-0023-production-single-container-deployment.md)(단일 컨테이너 배포). 배포 순서와 수동 복원 원칙은 그대로다 |
 | 작성자 | Claude |
 | 작성일 | 2026-12-23 |
@@ -27,7 +27,7 @@
 
 ### Out of scope
 - 개발 배포(`deploy-dev.yml`). 운영에서 확인한 뒤 따로 한다.
-- `validate-prod.py`의 필수 항목 추가, 배포 접속 경로(SSH, SSM) 변경
+- 배포 접속 경로(SSH, SSM) 변경. `validate-prod.py`의 검사 항목은 #1308에서 더했다(12절)
 - Firebase 서비스 계정 파일(9절 2번)
 - 자동 롤백. ADR-0023대로 수동으로 복원한다.
 
@@ -109,6 +109,9 @@ Compose의 구문 오류 문구에는 환경 파일의 내용이 섞여 나온�
 - [x] 8. 토큰이 `bws`의 명령 인자에 없고, `bws`가 쓴 홈 디렉터리는 실행 뒤 남지 않는다.
 - [x] 9. 직전 파일의 사본을 `PROD_ENV_CANDIDATE`로 넘기면 직전 값으로 돌아간다. 같은 값으로 다시 배포해도 `.env.previous`는 그대로다.
 - [ ] 10. 실제 Bitwarden 프로젝트와 운영 서버로 배포해 1번과 로그 가림을 확인한다. **미실행. 운영 서버 구축 뒤에 한다.**
+- [x] 11. 12절의 필수 값이 빠지거나 형식, 만료 범위가 틀리면 값을 출력하지 않고 4번과 같이 실패한다. 조정값은 환경 파일에 있을 때만 컨테이너에 전달된다. (`test_prod_config.py`, `test_prod_env.py`)
+- [x] 12. `STAGE0_IMAGE`가 있으면 ver3 서버를 API보다 먼저 띄우고, 없거나 비어 있으면 건너뛴다. 기동이 실패해도 API 배포는 성공으로 끝난다. `AI_STAGE0_URL`만 있으면 4번과 같이 실패한다.
+- [ ] 13. 운영 서버에서 ver3 컨테이너가 실제로 뜨고, 다시 배포해도 `/data`의 상태가 남는지 확인한다. **미실행. 운영 서버 구축 뒤에 한다.**
 
 ## 9. 미결정 사항 (Open Questions)
 
@@ -125,6 +128,8 @@ Compose의 구문 오류 문구에는 환경 파일의 내용이 섞여 나온�
 - 3글자 이하인 줄은 로그 가림에 등록하지 않는다. `6`이나 `80`을 가리면 로그 전체의 같은 숫자가 지워진다. 스크립트가 값을 출력하지 않으므로 가림은 두 번째 방어다.
 - 비밀이 아닌 값도 가려진다. `prod` 같은 값이 있으면 배포 로그의 같은 글자가 `***`로 보인다.
 - 필수 항목의 기준은 Compose와 `validate-prod.py`다. 여기에 없는 항목이 빠지면 배포가 통과한다.
+- 검사는 값의 유무와 형식만 본다. 키가 실제로 맞는지, `FIREBASE_CREDENTIALS_FILE`이 가리키는 파일이 서버에 있는지는 확인하지 않는다.
+- Compose에 값 없이 적힌 선택 항목(`SENSOR_*`, `RETENTION_*`, `AI_*`)을 빈 값으로 넣으면 빈 문자열이 기본값을 덮는다. 검사가 막지 않으므로 쓰지 않는 항목은 Bitwarden에 넣지 않는다.
 
 ## 11. 참고
 
@@ -132,3 +137,74 @@ Compose의 구문 오류 문구에는 환경 파일의 내용이 섞여 나온�
 - [bitwarden/sdk-sm `bws-v2.1.0`](https://github.com/bitwarden/sdk-sm/releases/tag/bws-v2.1.0): `crates/bws/src/main.rs`, `render.rs`, `state.rs`, `command/secret.rs`
 - [bitwarden/sm-action](https://github.com/bitwarden/sm-action)
 - [Compose `.env` 문법](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
+
+## 12. 사전 검사와 운영 조정값 (#1308)
+
+`validate-prod.py`는 6절 5단계에서 서버 환경 파일을 바꾸기 전에 돈다. 아래 항목은 전에는 검사를 통과했다. 그러면 환경 파일이 바뀌고 기존 API가 내려간 뒤에 새 API가 기동에 실패하거나, 앱은 떠도 해당 기능이 실패한다. 오류 문구에는 이름과 기준만 넣고 값은 넣지 않는다.
+
+### 필수로 더한 값
+
+| 값 | 빠지면 |
+| --- | --- |
+| `WIDYU_ENCRYPTION_AES_KEY` | 앱이 기동하지 않는다(`AesGcmStringConverter`) |
+| `OAUTH_KAKAO_APP_ID` | 앱이 기동하지 않는다(`KakaoProperties`) |
+| `OAUTH_KAKAO_ADMIN_KEY` | 카카오 연동 해제가 실패한다 |
+| `OAUTH_NAVER_CLIENT_ID`, `OAUTH_NAVER_CLIENT_SECRET` | 네이버 연동 해제가 실패한다 |
+| `OAUTH_APPLE_IOS_CLIENT_ID`, `OAUTH_APPLE_ANDROID_CLIENT_ID`, `OAUTH_APPLE_TEAM_ID`, `OAUTH_APPLE_KEY_ID`, `OAUTH_APPLE_PRIVATE_KEY`, `OAUTH_APPLE_REDIRECT_URI` | Apple 로그인이 실패한다 |
+| `OAUTH_ANDROID_PACKAGE`, `OAUTH_ANDROID_SCHEME_APPLE` | 안드로이드 Apple 로그인이 앱으로 돌아오지 못한다 |
+| `NGINX_HTTP_PORT`, `NGINX_HTTPS_PORT` | Compose가 임의의 호스트 포트를 연다. 배포 확인과 인증서 갱신에 맞춰 80과 443만 허용한다 |
+
+소셜 로그인 값은 Compose가 빈 문자열로 넘기므로 빠져도 앱은 기동한다. `OAUTH_KAKAO_CLIENT_ID`, `OAUTH_KAKAO_REDIRECT_URI`, `OAUTH_NAVER_REDIRECT_URI`는 설정 클래스에만 있고 읽는 코드가 없어 요구하지 않는다. `SWAGGER_URL`, `SWAGGER_VERSION`도 운영에서 Swagger를 끄므로 요구하지 않는다.
+
+### 형식과 범위
+
+| 값 | 기준 | 근거 |
+| --- | --- | --- |
+| `WIDYU_ENCRYPTION_AES_KEY` | Base64로 풀어 32바이트. 끝의 `=`는 없거나 하나 | `AesGcmStringConverter`의 Java 기본 디코더. Python 디코더는 `=` 개수를 버전마다 다르게 판정해 모양으로 검사한다 |
+| JWT 비밀값 3개 | 각각 UTF-8 32바이트 이상, 서로 다름 | `JwtProperties` |
+| `OAUTH_KAKAO_APP_ID` | 양의 정수 | `KakaoProperties`의 `Long` |
+| `COOLSMS_VERIFICATION_CODE_LENGTH` | 6 | `SmsService` |
+| `JWT_ACCESS_TOKEN_EXPIRATION_TIME` | 초, 86,400(1일) 이하 | 정책은 단기 토큰이고 운영 예정 값은 3,600이다. 1시간을 밀리초로 넣은 3,600,000이 걸린다 |
+| `JWT_REFRESH_TOKEN_EXPIRATION_TIME` | 초, 31,536,000(365일) 이하 | 운영 예정 값 7,776,000(90일)의 약 4배다. 14일을 밀리초로 넣은 1,209,600,000이 걸린다 |
+| `JWT_TEMPORARY_TOKEN_EXPIRATION_TIME` | **밀리초**, 60,000(1분) 이상 | 정책은 30분(1,800,000)이다. 30분을 초로 넣은 1,800이 걸린다 |
+
+만료 기준은 단위를 잘못 넣은 값을 잡는 것이 목적이다. 경계 1일과 365일은 정책에서 온 값이 아니라 예정 값보다 충분히 크고 밀리초로 잘못 넣은 값보다 작게 고른 것이다. 임시 토큰의 단위를 초로 맞추면(#841) 이 검사도 같은 PR에서 고친다.
+
+`docker compose config`는 값의 `$` 하나를 `$$`로 출력한다. 그대로 재면 31바이트 비밀값이 32바이트로 보이므로 되돌린 뒤 검사한다.
+
+### 조정값
+
+`DB_POOL_MAX_SIZE`, `WS_HEART_THREADS`, `WS_LOCATION_THREADS`, `WS_SENSOR_THREADS`, `WS_OUTBOUND_THREADS`를 운영 Compose가 넘긴다. 환경 파일에 없으면 넘기지 않아 `application*.yml` 기본값(10, 8, 8, 8, 4)이 쓰인다. 넣을 때는 양의 정수여야 한다.
+
+2 vCPU, 4GB 서버의 초깃값은 **넣지 않고 기본값으로 시작하는 것을 제안한다.** 개발 서버(1 vCPU, 같은 기본값) 부하 측정에서 먼저 막힌 것은 CPU였고, 통과한 단계에서 센서 스레드 8개 중 평균 0.4개만 바빴다. 스레드나 연결을 늘릴 근거가 없다. 운영 부하 검증에서 CPU가 남는데 풀 대기나 대기열이 쌓이면 그때 올린다. 위치 스레드는 작업마다 DB 연결을 하나 쓰므로 풀보다 작게 둔다.
+
+### 메모리 상한
+
+운영 서버는 4GB이고 상한은 API(1,536MB)에만 있었다. 모니터링 컨테이너가 커져 API 메모리를 빼앗지 않도록 개발 서버의 평시 실측에 여유를 더해 상한을 둔다.
+
+| 컨테이너 | 개발 서버 실측 | 상한 | 처리 |
+| --- | --- | --- | --- |
+| API | 613MB | 1,536MB | 그대로. JVM 힙 최대 768MB(`-Xmx768m`)와 힙 밖 메모리를 담는다 |
+| Grafana | 239MB | 512MB | 추가 |
+| Loki | 113MB | 384MB | 추가 |
+| Prometheus | 91MB | 384MB | 추가 |
+| `widyu-ai` | 56MB | 제안 256MB | 넣지 않음 |
+| `widyu-stage0` | 73MB | 제안 256MB | 넣지 않음 |
+
+실측은 부하가 없을 때의 값이다. 모니터링은 상한에 닿아 재시작해도 서비스가 이어지지만, `widyu-ai`가 종료되면 심박 위급 판정이 멈추고 `widyu-stage0`는 저장하지 못한 판정 상태를 잃는다. 두 판정 서버는 운영 부하 검증에서 최대 사용량을 잰 뒤 정한다. 상한은 예약이 아니므로 전체 메모리가 충분하다는 보장은 아니다. 스왑이 있는 서버에서는 상한만큼의 스왑을 더 쓸 수 있다.
+
+## 13. ver3 판정 서버 기동 (#1309)
+
+운영의 심박 판정은 ver2(`widyu-ai`)가 한다. ver3(`widyu-stage0`)는 판정에 쓰지 않고 자료만 받아 쌓는다(2026-12-26 사용자 결정, [LLD-0220](LLD-0220-heart-stage0-raw-forwarding.md)). 전에는 운영 배포에 ver3를 띄우는 명령이 없었다.
+
+| `STAGE0_IMAGE` | `AI_STAGE0_URL` | 배포 동작 |
+| --- | --- | --- |
+| 있음 | 있음 | ver3를 띄우고 API가 자료를 보낸다 |
+| 있음 | 없음 | ver3만 뜬다. API는 보내지 않는다 |
+| 없음 | 없음 | ver3를 건너뛴다 |
+| 없음 | 있음 | 사전 검사에서 거절한다. 그대로 두면 API가 없는 서버로 전송을 반복한다 |
+
+- **순서**: `redis`, `widyu-ai` 다음, API 교체 전에 띄운다. 새 API가 뜰 때 받을 서버가 준비돼 있고, 기다리는 동안 기존 API는 계속 돈다. API 하나를 교체하는 ADR-0023의 순서는 그대로다.
+- **실패**: 120초 안에 정상이 되지 않으면 배포 로그에 `widyu-stage0 did not become healthy`를 남기고 API 배포를 이어 간다. 배포 결과는 성공으로 표시되므로 로그를 확인해야 안다.
+- **이미지 유무 판단**: `--profile stage0 config`가 통과하는지로 본다. 이미지가 비면 Compose가 이 설정을 거절한다. 환경 파일을 직접 읽으면 `STAGE0_IMAGE=""`처럼 따옴표로 감싼 빈 값을 있는 것으로 잘못 볼 수 있다. profile을 환경 파일에 넣으면(`COMPOSE_PROFILES`) 이미지가 없을 때 프로젝트 전체가 거절되므로 명령에서만 켠다.
+- **상태 보존**: 회원별 판정 상태는 이름 있는 볼륨 `widyu-prod_stage0_data`에 있어 컨테이너를 바꿔도 남는다.

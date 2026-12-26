@@ -36,6 +36,13 @@ services:
       FCM_DELIVERY_NORMAL_TTL: ${FCM_DELIVERY_NORMAL_TTL:-86400s}
       FCM_DELIVERY_EMERGENCY_TTL: ${FCM_DELIVERY_EMERGENCY_TTL:-300s}
 
+      # 서버 사양에 맞추는 조정값(LLD-0227 12절). 환경 파일에 값이 있을 때만 넘기고, 없으면 application*.yml 기본값을 쓴다.
+      DB_POOL_MAX_SIZE:
+      WS_HEART_THREADS:
+      WS_LOCATION_THREADS:
+      WS_SENSOR_THREADS:
+      WS_OUTBOUND_THREADS:
+
       # Database (RDS)
       MYSQL_HOST: ${RDS_ENDPOINT:?RDS_ENDPOINT is required}
       MYSQL_PORT: ${RDS_PORT:-3306}
@@ -118,6 +125,7 @@ services:
         max-file: "5"
 
   # 관측 스택은 규칙과 함께 검증한 버전으로 고정한다(LLD-0234). 올릴 때는 로컬에서 알림 규칙이 올라오는지 다시 확인한다.
+  # 메모리 상한(LLD-0227 12절)은 하나가 커져도 4GB 서버의 API 메모리를 빼앗지 않게 한다.
   node-exporter:
     image: prom/node-exporter:v1.13.1
     container_name: widyu-node-exporter-prod
@@ -143,6 +151,7 @@ services:
       - '--storage.tsdb.retention.time=30d'
       - '--storage.tsdb.retention.size=2GB'
     logging: *logging
+    mem_limit: 384m
   grafana:
     image: grafana/grafana:13.4.0
     container_name: widyu-grafana-prod
@@ -153,6 +162,7 @@ services:
       - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ./monitoring/grafana/alerting-prod:/etc/grafana/provisioning/alerting:ro
     logging: *logging
+    mem_limit: 512m
     environment:
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:?DISCORD_WEBHOOK_URL is required}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
@@ -160,6 +170,7 @@ services:
     image: grafana/loki:3.7.11
     container_name: widyu-loki-prod
     logging: *logging
+    mem_limit: 384m
     volumes:
       !override
       - ./monitoring/loki/loki-config.prod.yml:/etc/loki/local-config.yaml:ro

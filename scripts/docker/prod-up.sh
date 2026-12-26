@@ -60,6 +60,12 @@ if [[ -n "$PROD_ENV_CANDIDATE" ]]; then
   use_env_file "$PROD_ENV_FILE"
 fi
 "${compose[@]}" up -d --wait --wait-timeout 180 --no-build --no-deps redis widyu-ai
+# ver3 판정 서버는 STAGE0_IMAGE가 있을 때만 띄운다. 이미지가 없으면 profile을 켠 설정이 거절된다.
+# 자료만 쌓고 판정에 쓰지 않으므로 실패해도 API 배포를 이어 간다(LLD-0227 13절).
+if "${compose[@]}" --profile stage0 config --quiet 2>/dev/null; then
+  "${compose[@]}" --profile stage0 up -d --wait --wait-timeout 120 --no-build --no-deps widyu-stage0 \
+    || echo "widyu-stage0 did not become healthy; continuing the API deployment." >&2
+fi
 "${compose[@]}" up -d --wait --wait-timeout 240 --no-build --no-deps widyu-api
 for endpoint in http://127.0.0.1:8080/actuator/health http://127.0.0.1:8080/actuator/prometheus; do
   curl --fail --silent --show-error --output /dev/null --retry 12 --retry-all-errors --retry-delay 5 --connect-timeout 5 --max-time 10 "$endpoint"
