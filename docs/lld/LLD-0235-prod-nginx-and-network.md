@@ -47,7 +47,7 @@
 HSTS를 받은 브라우저는 그 기간 동안 HTTP로 접속하지 않고, 인증서 오류 화면을 넘기지 못한다. 인증서가 깨지면 서버가 `max-age=0`을 보낼 방법도 없다.
 
 - **기간은 하루로 시작한다.** 자동 갱신이 아직 실제로 돈 적이 없다. 첫 자동 갱신이 성공한 뒤 1년으로 올린다. 앱(위듀, 위듀케어)은 HTTPS 주소만 쓰므로 영향을 받는 것은 브라우저로 여는 관리자 화면이다.
-- **`includeSubDomains`는 넣지 않는다.** 운영 도메인이 최상위 도메인이면 개발 서버와 다른 하위 도메인까지 HTTPS를 강제한다.
+- **`includeSubDomains`는 넣지 않는다.** 운영 주소가 최상위 도메인(`widyu.store`)이라 개발 서버(`dev.widyu.store`)와 다른 하위 도메인까지 HTTPS를 강제한다.
 - **`preload`는 넣지 않는다.** 브라우저에 내장되는 목록이라 빼는 데 몇 달이 걸린다.
 - **Spring Security의 HSTS는 Nginx에서 숨긴다.** 운영 프로필은 `X-Forwarded-Proto: https`를 읽어 1년과 하위 도메인 포함을 붙인다. 브라우저는 먼저 나온 HSTS 하나만 따르므로 두 개를 내보내면 위 결정이 무효가 된다. Java를 바꾸지 않으려고 `proxy_hide_header`를 쓴다.
 
@@ -79,12 +79,15 @@ HSTS를 받은 브라우저는 그 기간 동안 HTTP로 접속하지 않고, �
 ## 6. 인수조건 (Acceptance Criteria)
 
 - [x] 1. 임시 인증서로 운영 템플릿의 `nginx -t`가 경고 없이 통과한다.
-- [x] 2. HTTP/2로 응답하고, 1,000바이트가 넘는 JSON과 JS가 gzip으로 나간다.
+- [x] 2. HTTP/2로 응답하고, 1,000바이트가 넘는 관리자 화면 JS가 gzip으로 나간다. API JSON은 같은 목록에 있지만 따로 재지 않았다.
 - [x] 3. 관리자 화면과 API 응답에 HSTS, X-Frame-Options, X-Content-Type-Options가 한 번씩만 나가고 HSTS에 `includeSubDomains`가 없다.
 - [x] 4. `/actuator/prometheus`는 404, `/actuator/health`는 200이고 `/swagger-ui/`, `/v3/api-docs`는 API로 가지 않는다.
 - [x] 5. 환경 파일에 신뢰 대역을 넣지 않아도 IP가 다른 두 이용자가 따로 집계되고, 이용자가 보낸 `X-Forwarded-For`는 무시된다.
 - [x] 6. Nginx가 떠 있는 상태에서 배포의 사전 확인(`docker compose run nginx nginx -t`)이 통과한다.
-- [ ] 7. 실제 운영 서버에서 1번부터 5번까지와 RDS 접속을 확인한다. **미실행.**
+- [x] 7. 토큰이 있는 WebSocket 연결이 Nginx를 거쳐 101로 열린다.
+- [ ] 8. 실제 운영 서버에서 1번부터 7번까지와 RDS 접속을 확인한다. **미실행.**
+
+#1315와 합친 구성으로 `prod-up.sh`를 로컬에서 두 번 실행해 첫 배포와 재배포가 모두 성공했다. 이미지 내려받기와 `flock`은 대역이고 DB는 로컬 MySQL 8.0이다.
 
 ## 7. 영향 범위 / 마이그레이션
 
@@ -92,7 +95,7 @@ HSTS를 받은 브라우저는 그 기간 동안 HTTP로 접속하지 않고, �
 
 ## 8. 미결정 사항 (Open Questions)
 
-- [ ] 1. HSTS를 1년으로 올릴 날짜와 하위 도메인 포함 여부. 운영 도메인이 정해지고 첫 자동 갱신이 성공한 뒤 정한다.
+- [ ] 1. HSTS를 1년으로 올릴 날짜와 하위 도메인 포함 여부. 하위 도메인이 모두 HTTPS인지 확인하고 첫 자동 갱신이 성공한 뒤 정한다.
 
 ## 9. 참고
 
