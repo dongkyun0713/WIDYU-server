@@ -143,7 +143,8 @@ Grafana가 1분마다 규칙을 평가해 Discord로 보낸다. 규칙은 `monit
 - [x] 6. 타이머 유닛이 Amazon Linux 2023의 `systemd-analyze verify`를 통과한다.
 - [x] 7. 정리가 지금 것, 직전 성공, 마운트 중인 폴더, 판정 서버 이미지를 남기고 볼륨 명령과 prune을 쓰지 않는다.
 - [x] 8. 모든 운영 컨테이너에 로그 크기 상한이 있다.
-- [ ] 9. 실제 운영 서버에서 디스크 지표(`mountpoint="/"`), Discord 수신, 타이머 실행을 확인한다. **미실행.** 로컬 Docker Desktop에는 `/` 디스크 지표가 없다.
+- [x] 9. #1316과 합친 구성으로 `prod-up.sh`를 로컬에서 두 번 실행해 첫 배포와 재배포가 성공한다. 이미지 내려받기와 `flock`은 대역이고 DB는 로컬 MySQL 8.0이다.
+- [ ] 10. 실제 운영 서버에서 디스크 지표(`mountpoint="/"`), Discord 수신, 타이머 실행을 확인한다. **미실행.** 로컬 Docker Desktop에는 `/` 디스크 지표가 없다.
 
 ## 9. 미결정 사항 (Open Questions)
 
