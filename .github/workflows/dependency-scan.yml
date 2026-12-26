@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Gradle 잠금 파일이 없어 소스만 검사하면 백엔드 라이브러리가 한 건도 잡히지 않는다. 이미지를 만들어 그 안의 JAR를 본다.
