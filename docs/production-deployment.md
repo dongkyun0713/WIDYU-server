@@ -78,28 +78,26 @@ EC2, RDS, S3, 보안 그룹, IAM과 아래 1번의 설치는 [CloudFormation 템
 - 러너가 중간에 죽거나 닫기가 실패하면 IP가 남는다. 다음 배포가 시작할 때 지우지만 그때까지는 열려 있다. SSH 접속 닫기 단계가 실패했거나 끝나지 않았으면 위 6번 화면에서 항목을 직접 지운다. 취소된 실행은 Discord 알림이 가지 않으므로 실행 화면에서 확인한다.
 - 비상용 관리자 IP를 이 목록에 넣지 않는다. 다음 배포가 지운다. 위 표의 비상 SSH 규칙을 따로 쓴다.
 
-## 인증서 최초 발급
+## 인증서 발급과 갱신
 
-Nginx를 기동하기 전에 운영 도메인 인증서를 발급한다. 아래 DOMAIN과 EMAIL을 실제 값으로 설정한다. EC2의 80 포트가 비어 있고 DNS가 연결돼 있어야 한다.
-
-```bash
-docker volume create widyu-prod_certbot_certs
-docker run --rm -p 80:80 \
-  -v widyu-prod_certbot_certs:/etc/letsencrypt \
-  certbot/certbot:latest certonly --standalone \
-  --non-interactive --agree-tos --email "$EMAIL" -d "$DOMAIN"
-```
-
-배포 후 갱신은 동일 볼륨과 webroot를 사용한다. 서버 타이머로 매일 실행하고 실패 알림을 연결한다.
+인증서가 없는 서버에서 첫 배포 전에 한 번 실행한다. DNS가 서버에 연결돼 있고 80 포트가 비어 있어야 한다. 도메인과 이메일은 실제 값으로 바꾼다. 스크립트는 인증서를 발급하고, 자신을 `/usr/local/sbin/widyu-prod-cert`로 복사한 뒤 매일 도는 systemd 타이머를 설치한다. 저장소가 비공개로 바뀌면 파일을 직접 옮긴다.
 
 ```bash
-docker run --rm \
-  -v widyu-prod_certbot_certs:/etc/letsencrypt \
-  -v widyu-prod_certbot_webroot:/var/www/certbot \
-  certbot/certbot:latest renew --webroot -w /var/www/certbot --quiet
-docker exec widyu-nginx-prod nginx -t &&
-docker exec widyu-nginx-prod nginx -s reload
+curl -fsSLo /tmp/prod-cert.sh https://raw.githubusercontent.com/GB-able/WIDYU-server/develop/scripts/ssl/prod-cert.sh
+sudo bash /tmp/prod-cert.sh issue 운영도메인 담당자이메일
 ```
+
+볼륨 `widyu-prod_certbot_certs`에 인증서가 이미 있으면 마지막 줄 대신 `sudo bash /tmp/prod-cert.sh install 운영도메인`으로 타이머만 설치한다. 배포는 타이머를 설치하지 않는다.
+
+첫 배포가 끝나면 갱신 경로를 시험하고 만료일을 기록한다. 첫 줄은 인증서를 바꾸지 않는다. 두 번째 줄을 실행하지 않으면 타이머가 처음 돌 때까지 「인증서 만료 임박」 알림이 올 수 있다.
+
+```bash
+sudo CERTBOT_ARGS=--dry-run widyu-prod-cert renew 운영도메인
+sudo systemctl start widyu-prod-cert.service
+systemctl list-timers widyu-prod-cert.timer
+```
+
+타이머는 매일 04:20~04:50(한국 시간)에 갱신을 확인하고, 인증서가 바뀌었을 때만 Nginx에 다시 읽힌다. 이틀 넘게 성공하지 못하거나 만료가 14일 안으로 다가오면 Discord로 알린다. 원인은 `journalctl -u widyu-prod-cert`로 본다. 스크립트를 고친 뒤에는 새 파일을 내려받아 `sudo bash /tmp/prod-cert.sh install 운영도메인`으로 다시 설치한다. 설계는 [LLD-0234](lld/LLD-0234-prod-observability.md)에 있다.
 
 ## GitHub 설정과 실행
 
@@ -123,11 +121,17 @@ Actions의 Deploy production에서 배포 ref를 선택해 실행한다. 릴리�
 
 새 환경 파일이 사전 검증을 통과하면 서버의 .env를 바꾸고 직전 파일을 .env.previous로 한 벌 남긴다. 배포 로그의 `Production environment file was replaced.`는 바뀌었다는 뜻이고 `is unchanged.`는 값이 같아 그대로 뒀다는 뜻이다. 값을 받지 못하거나 사전 검증에 실패하면 기존 .env는 그대로 두고 배포가 실패한다. 받은 값은 로그에서 `***`로 가려지며, `prod`처럼 비밀이 아닌 값과 같은 글자도 함께 가려진다. 설계는 [LLD-0227](lld/LLD-0227-prod-env-from-bitwarden.md)에 있다.
 
-배포 중 진행 중인 영상 처리와 결제를 확인하고 점검 시간을 확보한다. 업로드된 릴리스는 SHA-run ID-attempt 경로에 보관한다. 실패 시 자동 롤백하지 않으며 성공 문구를 출력하지 않는다.
+배포 중 진행 중인 영상 처리와 결제를 확인하고 점검 시간을 확보한다. 업로드된 릴리스는 SHA-run ID-attempt 경로에 두고, 성공한 배포가 끝나면 직전 성공 배포까지만 남긴다. 실패 시 자동 롤백하지 않으며 성공 문구를 출력하지 않는다.
 
 ## 운영 모니터링
 
-Prometheus·Grafana·Loki와 기존 수집기 Node Exporter·Promtail을 기본 기동한다. 릴리스에 monitoring 설정을 포함하고 Prometheus/Grafana/Loki 데이터 볼륨은 배포 간 유지한다. 메모리 상한은 Grafana 512MB, Loki와 Prometheus 각각 384MB다. 상한에 닿으면 해당 컨테이너만 재시작된다. 운영 환경 파일에 기본값 admin이 아닌 강한 GRAFANA_ADMIN_PASSWORD를 설정한다. 기존 Grafana 볼륨이 있으면 환경변수 변경만으로 기존 계정 비밀번호가 변경되지는 않으므로 Grafana에서 별도로 변경한다. Nginx는 stdout/stderr로 기록하고 Docker의 20 MiB×5 로그 회전을 적용한다. Loki는 compactor로 30일 보존 후 삭제한다. 이 보존 기간은 단일 t4g.medium의 초기 용량 가정이며, 실제 디스크 사용량을 측정해 조정한다. Prometheus에 디스크 사용량은 수집되지만 이 저장소에는 알림 수신처가 없으므로 디스크 임계치 통지는 별도 Alertmanager/수신처 구성 전까지 구현되지 않는다.
+Prometheus, Grafana, Loki와 수집기 Node Exporter, Promtail을 기본 기동한다. 데이터 볼륨은 배포 간 유지한다. 메모리 상한은 Grafana 512MB, Loki와 Prometheus 각각 384MB, Promtail 128MB, Node Exporter 64MB다. 상한에 닿으면 해당 컨테이너만 재시작되고 Discord로 알린다. 운영 환경 파일에 기본값 admin이 아닌 강한 GRAFANA_ADMIN_PASSWORD를 설정한다. 기존 Grafana 볼륨이 있으면 환경변수 변경만으로 기존 계정 비밀번호가 바뀌지 않으므로 Grafana에서 따로 바꾼다.
+
+**로그**: API와 판정 서버의 로그를 Loki에 30일 보관한다. Grafana의 Explore에서 `{service="widyu-api-prod"}`로 조회하고, 오류는 `|= " ERROR "`나 응답의 traceId로 좁힌다. Nginx 로그에는 이용자 IP가 있어 Loki에 넣지 않으며 서버의 `docker logs widyu-nginx-prod`로만 본다. 모든 컨테이너 로그에 크기 상한이 있다. Prometheus는 30일이나 2GB 중 먼저 닿는 쪽까지 보관한다.
+
+**알림**: Grafana가 규칙 20개를 평가해 Discord로 바로 보낸다. 조건과 임계값은 [LLD-0234 5절](lld/LLD-0234-prod-observability.md#5-알림)에 있다. 환경 파일의 `DISCORD_WEBHOOK_URL`은 필수이며 개발 서버와 다른 채널의 주소를 쓴다. 비거나 형식이 틀리면 배포가 컨테이너를 바꾸기 전에 실패한다. 첫 배포 뒤 Grafana의 Alerting → Contact points에서 시험 메시지를 보내 수신을 확인한다. 서버 전체가 멈추면 Grafana도 멈춰 알림이 오지 않으므로 서버 밖의 감시가 따로 필요하다. RDS와 CPU 크레딧은 CloudWatch에서 본다.
+
+**정리**: 배포가 성공하면 지금 배포와 직전에 성공한 배포만 남기고 이전 API 이미지와 릴리스 폴더를 지운다. 볼륨과 판정 서버 이미지는 지우지 않는다. 판정 서버 이미지는 서버가 다시 받을 수 없으므로 `docker image prune -a`를 쓰지 않는다. 성공한 배포의 기록은 `/home/ec2-user/widyu/releases/.successful`에 있다.
 
 API의 health·prometheus만 내부에 노출한다. Nginx는 health 외 actuator를 차단하며 3000/9090/3100/9100은 호스트 loopback에만 바인딩한다. Grafana는 내 PC에서 SSM 포트 포워딩을 실행한 뒤 http://localhost:3000에서 접근한다. 아래 인스턴스 ID와 리전을 실제 값으로 바꾸고 세션을 유지한다. 로컬 3000번이 사용 중이면 localPortNumber만 변경한다.
 

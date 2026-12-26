@@ -78,3 +78,5 @@ for endpoint in http://127.0.0.1:9090/-/ready http://127.0.0.1:3100/ready http:/
   curl --fail --silent --show-error --output /dev/null --retry 12 --retry-all-errors --retry-delay 5 --connect-timeout 5 --max-time 10 "$endpoint"
 done
 echo "Production deployment succeeded: $IMAGE_TAG"
+# 정리 실패는 배포 결과를 바꾸지 않는다(LLD-0234).
+bash scripts/docker/prod-cleanup.sh || echo "Old release cleanup failed; disk usage may keep growing." >&2

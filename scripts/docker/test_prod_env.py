@@ -33,7 +33,8 @@ def production_values(**overrides):
                   JWT_TEMPORARY_TOKEN_SECRET="t" * 32, OAUTH_KAKAO_APP_ID="123456",
                   WIDYU_ENCRYPTION_AES_KEY=base64.b64encode(b"k" * 32).decode(), COOLSMS_VERIFICATION_CODE_LENGTH="6",
                   COOLSMS_VERIFICATION_CODE_TTL="300", AUTH_PROXY_TRUSTEDCIDRS="192.0.2.10/32",
-                  AUTH_LIMITS_SMSGLOBALDAY="1000")
+                  AUTH_LIMITS_SMSGLOBALDAY="1000",
+                  DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/0/synthetic-test-value")
     values.update(overrides)
     return values
 

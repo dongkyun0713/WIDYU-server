@@ -1,0 +1,360 @@
+apiVersion: 1
+
+# 운영 알림 규칙(LLD-0234 5절). 임계값의 근거와 개발 규칙과의 차이는 LLD에 있다.
+# - 조회 A가 순간값을 읽고 C가 임계값과 비교한다. 설명의 .Values.A가 현재 값이다.
+# - Prometheus나 Loki 자체가 죽었을 때는 「API 응답 없음」과 「관측 수집 중단」만 울리고, 나머지는 이전 상태를 유지한다(KeepLast).
+# - 처음 늘어날 때 만들어지는 카운터는 increase()가 첫 증가를 놓친다. `(x unless x offset 5m) or increase(x[5m])`로 첫 건도 센다.
+#   수집이 5분 넘게 끊겼다가 돌아오면 그 전의 누적값으로 한 번 잘못 울릴 수 있다. 첫 실패를 놓치지 않는 쪽을 택했다.
+# - 요청 수에는 지표 수집과 상태 확인(/actuator)을 넣지 않는다. 요청이 적은 시간의 비율을 묽게 만든다.
+# - 위급 규칙은 어르신마다 인스턴스를 따로 둔다. 한 어르신의 실패가 울리는 동안 다른 어르신의 실패가 묻히지 않게 한다.
+# - 로그 규칙은 Java 로그 문구를 그대로 찾는다. 문구가 바뀌면 scripts/docker/test_prod_monitoring.py가 실패한다.
+groups:
+  - orgId: 1
+    name: widyu-production-critical
+    folder: WIDYU Production
+    interval: 1m
+    rules:
+      - uid: widyu-prod-api-down
+        title: API 응답 없음
+        condition: C
+        for: 3m
+        noDataState: Alerting
+        execErrState: Alerting
+        labels: {severity: critical}
+        annotations:
+          summary: API가 3분 넘게 지표 수집에 응답하지 않습니다.
+          description: "docker ps와 docker logs widyu-api-prod로 재시작 반복이나 기동 실패를 확인하세요. Prometheus가 멈춰도 이 알림이 옵니다."
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 300, to: 0}, model: {refId: A, instant: true, expr: 'max(up{job="widyu-api"})'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: lt, params: [1]}}]}}
+
+      - uid: widyu-prod-http-5xx
+        title: 서버 오류 응답 증가
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: critical}
+        annotations:
+          summary: 최근 5분 동안 5xx 응답이 5건 이상이고 전체의 1% 이상입니다.
+          description: '5xx {{ printf "%.0f" .Values.A.Value }}건. Grafana Explore에서 {service="widyu-api-prod"} |= "[EXCEPTION]"로 원인을 찾으세요.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum((http_server_requests_seconds_count{job="widyu-api",uri!~"/actuator.*",status=~"5.."} unless http_server_requests_seconds_count{job="widyu-api",uri!~"/actuator.*",status=~"5.."} offset 5m)
+                or increase(http_server_requests_seconds_count{job="widyu-api",uri!~"/actuator.*",status=~"5.."}[5m]))
+                and on() (
+                sum((http_server_requests_seconds_count{job="widyu-api",uri!~"/actuator.*",status=~"5.."} unless http_server_requests_seconds_count{job="widyu-api",uri!~"/actuator.*",status=~"5.."} offset 5m)
+                or increase(http_server_requests_seconds_count{job="widyu-api",uri!~"/actuator.*",status=~"5.."}[5m]))
+                >= 0.01 * sum(increase(http_server_requests_seconds_count{job="widyu-api",uri!~"/actuator.*"}[5m])))
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [4.5]}}]}}
+
+      - uid: widyu-prod-emergency-push-failed
+        title: 위급 푸시 발송 실패
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: critical}
+        annotations:
+          summary: 위급 알림을 보호자 휴대폰에 끝내 보내지 못했습니다.
+          description: '어르신 회원 {{ .Labels.senior }}, 종류 {{ .Labels.type }}, 이유 {{ .Labels.reason }}, 최근 5분 {{ printf "%.0f" .Values.A.Value }}건. {service="widyu-api-prod"} |= "[FCM_FAILED]"에서 받는 사람을 확인하고 필요하면 직접 연락하세요.'
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum by (type, reason, senior) (count_over_time({service="widyu-api-prod"} |= "[FCM_FAILED]" |= "Emergency=true" | regexp "Type=(?P<type>[^ ]+) .* Related=(?P<senior>[^ ]+) .* Reason=(?P<reason>[^\\s]+)" [5m]))'
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+
+      - uid: widyu-prod-incident-open-failed
+        title: 위급 사건 열기 실패
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: critical}
+        annotations:
+          summary: 심박이나 넘어짐이 위급으로 판정됐지만 사건을 열지 못했습니다. 보호자 알림이 나가지 않았을 수 있습니다.
+          description: '어르신 회원 {{ .Labels.senior }}, 최근 5분 {{ printf "%.0f" .Values.A.Value }}건. 앞뒤 로그에서 원인을 찾고 필요하면 보호자에게 직접 연락하세요.'
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum by (senior) (count_over_time({service="widyu-api-prod"} |~ "심박 위급 사건 열기 실패|인시던트 열기 실패" | regexp "memberId=(?P<senior>[0-9]+)" [5m]))'
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+
+      - uid: widyu-prod-degraded-alert-lost
+        title: DB 장애 중 위급 알림 유실
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: critical}
+        annotations:
+          summary: DB를 쓸 수 없을 때 쓰는 예비 경로에서도 위급 알림을 버렸습니다.
+          description: '이유 {{ .Labels.reason }}, 최근 5분 {{ printf "%.0f" .Values.A.Value }}건. {service="widyu-api-prod"} |= "저하 경로"에서 대상 어르신을 확인하고 DB와 Redis 상태를 보세요.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum by (reason) (({__name__=~"fcm_degraded_(dropped|skipped)_total",reason!="throttled"} unless {__name__=~"fcm_degraded_(dropped|skipped)_total",reason!="throttled"} offset 5m)
+                or increase({__name__=~"fcm_degraded_(dropped|skipped)_total",reason!="throttled"}[5m]))
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+
+      - uid: widyu-prod-heart-ai-failing
+        title: 심박 판정 서버 호출 실패
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: critical}
+        annotations:
+          summary: 심박 판정 서버 호출이 5분 넘게 계속 실패합니다. 실패한 묶음은 위급 판정을 건너뜁니다.
+          description: '최근 2분 {{ printf "%.0f" .Values.A.Value }}건. docker ps --filter name=widyu-ai와 docker logs widyu-ai를 확인하세요.'
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 120, to: 0}, model: {refId: A, instant: true, expr: 'sum(increase(heart_ai_request_seconds_count{job="widyu-api",outcome=~"error|timeout"}[2m]))'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+
+      - uid: widyu-prod-websocket-rejected
+        title: 실시간 자료 거절
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: critical}
+        annotations:
+          summary: 처리 대기열이 가득 차 심박, 센서, 위치 자료를 거절하고 있습니다.
+          description: '{{ .Labels.api }} 최근 5분 {{ printf "%.0f" .Values.A.Value }}건. 판정 서버와 S3의 지연, DB 커넥션, CPU를 확인하세요.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: 'sum by (api) ((websocket_work_rejected_total{job="widyu-api"} unless websocket_work_rejected_total{job="widyu-api"} offset 5m) or increase(websocket_work_rejected_total{job="widyu-api"}[5m]))'
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+
+      - uid: widyu-prod-db-pool-wait
+        title: DB 커넥션 부족
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: critical}
+        annotations:
+          summary: 요청이 DB 커넥션을 1분 넘게 기다리거나 3초 안에 얻지 못했습니다.
+          description: "느린 쿼리, RDS 상태, DB_POOL_MAX_SIZE를 확인하세요."
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 300, to: 0}, model: {refId: A, instant: true, expr: 'sum(increase(hikaricp_connections_timeout_total{job="widyu-api"}[5m])) + sum(min_over_time(hikaricp_connections_pending{job="widyu-api"}[1m]))'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+
+      - uid: widyu-prod-oom-kill
+        title: 메모리 부족으로 프로세스 종료
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: critical}
+        annotations:
+          summary: 커널이 메모리 부족으로 프로세스를 종료했습니다.
+          description: "docker ps -a와 docker inspect의 OOMKilled로 어느 컨테이너인지 확인하세요. 되풀이되면 서버 사양을 올립니다."
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 600, to: 0}, model: {refId: A, instant: true, expr: 'increase(node_vmstat_oom_kill{job="node-exporter"}[10m])'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+
+      - uid: widyu-prod-disk-usage
+        title: 디스크 부족
+        condition: C
+        for: 5m
+        # 루트 디스크를 찾지 못하면 규칙이 조용히 꺼지지 않게 알린다.
+        noDataState: Alerting
+        execErrState: KeepLast
+        labels: {severity: critical}
+        annotations:
+          summary: 서버 디스크를 80% 넘게 썼습니다. 가득 차면 Redis 쓰기와 로그인이 멈춥니다.
+          description: '{{ with .Values.A }}사용률 {{ printf "%.0f" .Value }}%. {{ else }}루트 디스크 지표를 읽지 못했습니다. {{ end }}docker system df -v로 이미지와 볼륨 크기를 보세요. 볼륨을 지우는 명령(docker volume prune, down -v)은 쓰지 마세요.'
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 300, to: 0}, model: {refId: A, instant: true, expr: 'max(100 - 100 * node_filesystem_avail_bytes{job="node-exporter",mountpoint="/"} / node_filesystem_size_bytes{job="node-exporter",mountpoint="/"})'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [80]}}]}}
+
+  - orgId: 1
+    name: widyu-production-warning
+    folder: WIDYU Production
+    interval: 1m
+    rules:
+      - uid: widyu-prod-slow-responses
+        title: 응답 지연
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: warning}
+        annotations:
+          summary: 0.5초를 넘는 응답이 5%를 넘은 채 10분 지났습니다.
+          description: '느린 응답 비율 {{ printf "%.1f" .Values.A.Value }}%. CPU, DB 커넥션, 외부 API 지연을 확인하세요.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                100 * (1 - sum(increase(http_server_requests_seconds_bucket{job="widyu-api",uri!~"/actuator.*",status!="101",le="0.5"}[5m]))
+                / sum(increase(http_server_requests_seconds_count{job="widyu-api",uri!~"/actuator.*",status!="101"}[5m])))
+                and on() sum(increase(http_server_requests_seconds_count{job="widyu-api",uri!~"/actuator.*",status!="101"}[5m])) >= 100
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [5]}}]}}
+
+      - uid: widyu-prod-background-errors
+        title: 예약 작업이나 실시간 처리 오류
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: warning}
+        annotations:
+          summary: HTTP 응답에 나타나지 않는 서버 오류가 났습니다.
+          description: '{{ .Labels.kind }} 최근 5분 {{ printf "%.0f" .Values.A.Value }}건(SCHEDULER는 예약 작업, WS_EXCEPTION은 실시간 자료 처리). 같은 이름으로 로그를 찾으세요.'
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum by (kind) (count_over_time({service="widyu-api-prod"} |= " ERROR traceId=" |~ "\\[(SCHEDULER|WS_EXCEPTION)\\]" | regexp "\\[(?P<kind>SCHEDULER|WS_EXCEPTION)\\]" [5m]))'
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}}
+
+      - uid: widyu-prod-push-failures
+        title: 일반 푸시 발송 실패 증가
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: warning}
+        annotations:
+          summary: 최근 10분 동안 끝내 보내지 못한 푸시가 10건 이상입니다.
+          description: '이유 {{ .Labels.reason }} {{ printf "%.0f" .Values.A.Value }}건. 같은 이유로 몰리면 Firebase 키와 프로젝트가 맞는지 확인하세요.'
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum by (reason) (count_over_time({service="widyu-api-prod"} |= "[FCM_FAILED]" |= "Emergency=false" | regexp "Reason=(?P<reason>[^\\s]+)" [10m]))'
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [9]}}]}}
+
+      - uid: widyu-prod-heap-usage
+        title: API 힙 부족
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: warning}
+        annotations:
+          summary: 정리(GC) 뒤에도 API 힙이 85% 넘게 차 있습니다.
+          description: '힙 사용률 {{ printf "%.0f" .Values.A.Value }}%. 계속 오르면 메모리 부족으로 API가 멈춥니다.'
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 300, to: 0}, model: {refId: A, instant: true, expr: '100 * max(jvm_memory_usage_after_gc{job="widyu-api"})'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [85]}}]}}
+
+      - uid: widyu-prod-host-memory
+        title: 서버 메모리 부족
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: warning}
+        annotations:
+          summary: 서버의 여유 메모리가 15분 넘게 500MB 아래입니다. 사양을 올리는 기준입니다.
+          description: '여유 {{ printf "%.0f" .Values.A.Value }}MB. docker stats로 큰 컨테이너를 확인하세요.'
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 300, to: 0}, model: {refId: A, instant: true, expr: 'node_memory_MemAvailable_bytes{job="node-exporter"} / 1048576'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: lt, params: [500]}}]}}
+
+      - uid: widyu-prod-cpu-usage
+        title: 서버 CPU 과부하
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: warning}
+        annotations:
+          summary: 서버 CPU 평균이 10분 넘게 80%를 넘었습니다. 사양을 올리는 기준입니다.
+          description: 'CPU {{ printf "%.0f" .Values.A.Value }}%. docker stats로 큰 컨테이너를 확인하세요.'
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 300, to: 0}, model: {refId: A, instant: true, expr: '100 * (1 - avg(sum by (cpu) (rate(node_cpu_seconds_total{job="node-exporter",mode=~"idle|iowait"}[5m]))))'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [80]}}]}}
+
+      - uid: widyu-prod-cpu-baseline
+        title: CPU 추가 요금 가능성
+        condition: C
+        for: 1h
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: warning}
+        annotations:
+          summary: 24시간 평균 CPU가 t4g.medium의 기본 제공량(vCPU당 20%)을 넘었습니다.
+          description: '24시간 평균 {{ printf "%.0f" .Values.A.Value }}%. 무제한 모드라 느려지지는 않지만 추가 요금이 붙을 수 있습니다. 정확한 크레딧은 CloudWatch의 CPUSurplusCreditsCharged로 확인하세요.'
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 86400, to: 0}, model: {refId: A, instant: true, expr: '100 * (1 - avg(sum by (cpu) (rate(node_cpu_seconds_total{job="node-exporter",mode=~"idle|iowait"}[24h])))) and on() (time() - node_boot_time_seconds{job="node-exporter"}) > 86400'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [20]}}]}}
+
+      - uid: widyu-prod-cert-expiry
+        title: 인증서 만료 임박
+        condition: C
+        for: 1h
+        noDataState: Alerting
+        execErrState: KeepLast
+        labels: {severity: warning}
+        annotations:
+          summary: HTTPS 인증서가 14일 안에 만료되거나, 만료일을 알 수 없습니다.
+          description: "서버에서 systemctl status widyu-prod-cert와 journalctl -u widyu-prod-cert를 확인하세요. 타이머를 설치하지 않아도 이 알림이 옵니다."
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 300, to: 0}, model: {refId: A, instant: true, expr: '(widyu_tls_cert_not_after_seconds - time()) / 86400'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: lt, params: [14]}}]}}
+
+      - uid: widyu-prod-cert-renewal
+        title: 인증서 갱신 실패
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        labels: {severity: warning}
+        annotations:
+          summary: 매일 도는 인증서 갱신 확인이 이틀 넘게 성공하지 못했습니다.
+          description: '마지막 성공 {{ printf "%.0f" .Values.A.Value }}시간 전. 서버에서 journalctl -u widyu-prod-cert를 확인하세요.'
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 300, to: 0}, model: {refId: A, instant: true, expr: '(time() - widyu_tls_renew_last_success_seconds) / 3600'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [49]}}]}}
+
+      - uid: widyu-prod-observability-down
+        title: 관측 수집 중단
+        condition: C
+        for: 10m
+        noDataState: Alerting
+        execErrState: Alerting
+        labels: {severity: warning}
+        annotations:
+          summary: 로그나 서버 지표를 모으는 컨테이너가 10분 넘게 응답하지 않습니다. 그동안 다른 알림이 오지 않을 수 있습니다.
+          description: '{{ .Labels.job }}. docker ps와 docker logs로 widyu-loki-prod, widyu-promtail-prod, widyu-node-exporter-prod, widyu-prometheus-prod를 확인하세요.'
+        data:
+          - {refId: A, datasourceUid: prometheus, relativeTimeRange: {from: 300, to: 0}, model: {refId: A, instant: true, expr: 'min by (job) (up{job=~"loki|promtail|node-exporter"})'}}
+          - {refId: C, datasourceUid: __expr__, relativeTimeRange: {from: 0, to: 0}, model: {refId: C, type: threshold, expression: A, conditions: [{evaluator: {type: lt, params: [1]}}]}}

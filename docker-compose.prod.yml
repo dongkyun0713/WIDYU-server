@@ -1,6 +1,17 @@
 # Production override
 # 사용법: docker compose -f docker-compose.yml -f docker-compose.prod.yml up
 
+# 로그 상한이 없는 컨테이너 하나가 디스크를 채우지 않게 한다. tag는 promtail이 컨테이너를 구분하는 이름이다(LLD-0234).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+    tag: "{{.Name}}"
+
+volumes:
+  promtail_data:
+
 services:
   # Spring API (운영 설정 오버라이드)
   widyu-api:
@@ -14,6 +25,8 @@ services:
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,prometheus
       MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
+      # 0.5초 안에 끝난 요청 수를 지표로 낸다. 응답 지연 알림이 p95 500ms 기준을 이 값으로 판단한다(LLD-0234).
+      MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: 500ms
       SPRINGDOC_API_DOCS_ENABLED: "false"
       SPRINGDOC_SWAGGER_UI_ENABLED: "false"
       REDIS_HOST: redis
@@ -72,6 +85,7 @@ services:
       options:
         max-size: "50m"
         max-file: "5"
+        tag: "{{.Name}}"
 
   # Redis (운영 설정)
   redis:
@@ -86,6 +100,13 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  widyu-ai:
+    logging: *logging
+  widyu-stage0:
+    logging: *logging
+  certbot:
+    logging: *logging
 
   # Nginx (운영 설정)
   nginx:
@@ -109,29 +130,65 @@ services:
         max-size: "20m"
         max-file: "5"
 
+  # 관측 스택은 규칙과 함께 검증한 버전으로 고정한다(LLD-0234). 올릴 때는 로컬에서 알림 규칙이 올라오는지 다시 확인한다.
+  # 메모리 상한(LLD-0227 12절)은 하나가 커져도 4GB 서버의 API 메모리를 빼앗지 않게 한다.
   node-exporter:
+    image: prom/node-exporter:v1.13.1
     container_name: widyu-node-exporter-prod
-  # 모니터링 메모리 상한(LLD-0227 12절). 하나가 커져도 4GB 서버의 API 메모리를 빼앗지 않게 한다.
+    mem_limit: 64m
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--path.rootfs=/rootfs'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+      # 인증서 갱신 스크립트가 만료일과 마지막 성공 시각을 여기에 쓴다(scripts/ssl/prod-cert.sh).
+      - '--collector.textfile.directory=/rootfs/var/lib/widyu-metrics'
+    logging: *logging
   prometheus:
+    image: prom/prometheus:v3.17.0
     container_name: widyu-prometheus-prod
+    volumes:
+      !override
+      - ./monitoring/prometheus/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--storage.tsdb.retention.size=2GB'
+    logging: *logging
     mem_limit: 384m
   grafana:
+    image: grafana/grafana:13.4.0
     container_name: widyu-grafana-prod
+    volumes:
+      # 개발 서버용 대시보드는 개발 로그만 조회하므로 올리지 않는다.
+      !override
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./monitoring/grafana/alerting-prod:/etc/grafana/provisioning/alerting:ro
+    logging: *logging
     mem_limit: 512m
     environment:
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:?DISCORD_WEBHOOK_URL is required}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
   loki:
+    image: grafana/loki:3.7.11
     container_name: widyu-loki-prod
+    logging: *logging
     mem_limit: 384m
     volumes:
       !override
       - ./monitoring/loki/loki-config.prod.yml:/etc/loki/local-config.yaml:ro
       - loki_data:/loki
   promtail:
+    image: grafana/promtail:3.6.8
     container_name: widyu-promtail-prod
+    mem_limit: 128m
+    logging: *logging
     volumes:
       # !override removes the inherited writable Docker daemon socket mount.
       !override
-      - ./monitoring/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
-      - app_logs:/var/log/widyu:ro
+      - ./monitoring/promtail/promtail-config.prod.yml:/etc/promtail/config.yml:ro
+      - promtail_data:/promtail
       - /var/lib/docker/containers:/var/lib/docker/containers:ro

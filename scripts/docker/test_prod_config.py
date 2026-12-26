@@ -33,6 +33,7 @@ class ProductionComposeTest(unittest.TestCase):
                    COOLSMS_VERIFICATION_CODE_LENGTH="6",
                    AUTH_PROXY_TRUSTEDCIDRS="192.0.2.10/32,2001:db8::/64",
                    AUTH_LIMITS_SMSGLOBALDAY="1000",
+                   DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/0/synthetic-test-value",
                    COOLSMS_VERIFICATION_CODE_TTL="300")
         env.update(overrides)
         result = subprocess.run([

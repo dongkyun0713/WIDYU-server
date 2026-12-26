@@ -1,0 +1,17 @@
+apiVersion: 1
+
+# 운영 알림은 Grafana가 Discord로 바로 보낸다(LLD-0234). 개발 서버의 alert-relay와 AI 분석은 쓰지 않는다.
+# DISCORD_WEBHOOK_URL이 비어 있으면 Grafana가 기동하지 못하므로 배포 사전 검사가 먼저 막는다.
+contactPoints:
+  - orgId: 1
+    name: widyu-production-discord
+    receivers:
+      - uid: widyu-production-discord
+        type: discord
+        settings:
+          url: $DISCORD_WEBHOOK_URL
+          title: '{{ if eq .Status "firing" }}[운영 장애]{{ else }}[운영 해소]{{ end }} {{ .CommonLabels.alertname }}'
+          message: |
+            {{ range .Alerts.Firing }}{{ .Annotations.summary }}
+            {{ .Annotations.description }}
+            {{ end }}{{ if .Alerts.Resolved }}지금은 감지되지 않습니다. 원인이 해결됐다는 뜻은 아닙니다.{{ end }}

@@ -47,6 +47,7 @@ jobs:
         run: |
           bash scripts/docker/validate-release.sh
           python3 -m unittest discover -s scripts/docker -p 'test_*.py'
+          python3 -m unittest discover -s scripts/ssl -p 'test_*.py'
           ./gradlew :backend:widyu-domain:test :backend:widyu-api:test --no-daemon
           npm --prefix admin ci
           VITE_APP_ENV=prod npm --prefix admin run build
@@ -114,7 +115,7 @@ jobs:
           ssh_args=(-i "$deploy_tmp/key" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$deploy_tmp/known_hosts" -o ConnectTimeout=10 -o ConnectionAttempts=6)
           release="/home/ec2-user/widyu/releases/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           ssh "${ssh_args[@]}" "ec2-user@$PROD_HOST" "mkdir -p '$release'"
-          tar -czf "$deploy_tmp/release.tgz" docker-compose.yml docker-compose.prod.yml nginx/prod monitoring scripts/docker/prod-up.sh scripts/docker/validate-prod.py admin/dist
+          tar -czf "$deploy_tmp/release.tgz" docker-compose.yml docker-compose.prod.yml nginx/prod monitoring scripts/docker/prod-up.sh scripts/docker/prod-cleanup.sh scripts/docker/validate-prod.py admin/dist
           scp "${ssh_args[@]}" "$deploy_tmp/release.tgz" "ec2-user@$PROD_HOST:$release/release.tgz"
           # 실행마다 이름이 달라야 앞선 배포가 검증 중인 파일을 덮어쓰지 않는다.
           env_candidate="/home/ec2-user/.env.next-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
