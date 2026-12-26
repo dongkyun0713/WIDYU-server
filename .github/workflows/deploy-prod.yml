@@ -47,6 +47,7 @@ jobs:
         run: |
           bash scripts/docker/validate-release.sh
           python3 -m unittest discover -s scripts/docker -p 'test_*.py'
+          python3 -m unittest discover -s scripts/ssl -p 'test_*.py'
           ./gradlew :backend:widyu-domain:test :backend:widyu-api:test --no-daemon
           npm --prefix admin ci
           VITE_APP_ENV=prod npm --prefix admin run build

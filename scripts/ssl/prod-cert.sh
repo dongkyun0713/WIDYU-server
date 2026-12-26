@@ -92,6 +92,11 @@ renew() {
     docker exec "$NGINX_CONTAINER" nginx -t
     docker exec "$NGINX_CONTAINER" nginx -s reload
     sleep 3
+    # reload는 신호만 보내고 끝난다. 적용에 실패하면 Nginx는 옛 인증서를 계속 내보낸다.
+    if ! served_is_current "$1" "$pem"; then
+      echo "Nginx still serves the old certificate after reload." >&2
+      exit 1
+    fi
   fi
   not_after=$(served_not_after "$1")
   cat > "$file.tmp" <<METRICS
