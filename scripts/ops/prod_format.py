@@ -5,10 +5,10 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 KST = timezone(timedelta(hours=9))
-JWT = re.compile(r"eyJ[\w-]+(?:\.[\w-]+)+", re.ASCII)
+JWT = re.compile(r"(?<![\w-])eyJ[\w-]+(?:\.[\w-]+)+", re.ASCII)
 LONG = re.compile(r"[\w+/-]{40,}={0,2}", re.ASCII)
-# 소문자 API 경로는 길어도 남긴다. 40자 이상인 마디가 있으면 경로 안의 토큰일 수 있어 가린다.
-PATH = re.compile(r"[a-z0-9-]{0,39}(?:/[a-z0-9-]{0,39})+")
+# /api/, /ws/가 든 소문자 경로는 길어도 남긴다. 40자 이상인 마디가 있으면 경로 안의 토큰일 수 있어 가린다.
+PATH = re.compile(r"[a-z0-9-]{0,39}/(?:api|ws)(?:/[a-z0-9-]{0,39})+")
 
 
 def mask(text):

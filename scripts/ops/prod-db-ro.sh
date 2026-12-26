@@ -23,6 +23,7 @@ case "$sql" in
 esac
 
 # --binary-mode: 표준 입력에 든 \! 와 source 같은 클라이언트 명령을 끈다. 접속 정보 파일이 출력되는 것을 막는다.
+# max_execution_time은 SELECT에만 듣는다. 잠금 대기는 lock_wait_timeout이 끊는다.
 # --log-driver none: 조회 결과가 서버의 컨테이너 로그 파일에 남지 않게 한다.
 printf '%s;\n' "$sql" |
-  prod_ssh "docker run --rm -i --network host --log-driver none -v /home/ec2-user/.widyu-db-ro.cnf:/ro.cnf:ro mysql:8.4 mysql --defaults-extra-file=/ro.cnf --default-character-set=utf8mb4 --binary-mode --init-command='SET SESSION transaction_read_only=ON, max_execution_time=30000' -N -B"
+  prod_ssh "docker run --rm -i --network host --log-driver none -v /home/ec2-user/.widyu-db-ro.cnf:/ro.cnf:ro mysql:8.4 mysql --defaults-extra-file=/ro.cnf --default-character-set=utf8mb4 --binary-mode --init-command='SET SESSION transaction_read_only=ON, max_execution_time=30000, lock_wait_timeout=30' -N -B"

@@ -20,7 +20,7 @@ description: WIDYU 운영 서버의 상태, 지표, 로그, DB를 읽기 전용�
 | `bash scripts/ops/prod-status.sh [분]` | 컨테이너 상태와 재시작 횟수, 메모리와 스왑, 디스크, health, 인증서, 최근 N분(기본 10분) API ERROR 수 |
 | `bash scripts/ops/prod-prom.sh '<PromQL>' [--range 1h]` | 지금 값. `--range`를 주면 그 기간의 변화 |
 | `bash scripts/ops/prod-logs.sh '<LogQL>' [--since 1h] [--limit 100]` | API(`widyu-api-prod`)와 판정 서버(`widyu-ai`, `widyu-stage0`) 로그. 30일 보관 |
-| `bash scripts/ops/prod-db-ro.sh '<SQL>'` | 조회 전용 계정의 결과. SELECT, SHOW, EXPLAIN, DESCRIBE 한 문장, 30초 제한 |
+| `bash scripts/ops/prod-db-ro.sh '<SQL>'` | 조회 전용 계정의 결과. SELECT, SHOW, EXPLAIN, DESCRIBE 한 문장. SELECT는 30초에 끊긴다 |
 
 로그 레이블은 `service`, `level`(`ERROR`, `WARN`, `INFO`), `environment`다. `container` 레이블은 없다. DB 조회 계정은 동시에 3개까지만 접속하므로 여러 조회를 한꺼번에 돌리지 않는다.
 
@@ -72,7 +72,7 @@ bash scripts/ops/prod-prom.sh '(time() - widyu_tls_renew_last_success_seconds) /
 ssh -F ~/widyu-prod-env/ssh_config widyu-prod "docker logs --since 24h widyu-grafana-prod 2>&1 | grep -E 'Sending alerts to local notifier|Notify for alerts failed' | cut -c1-220"
 ```
 
-시각은 UTC다. 울리는 동안 같은 규칙이 되풀이해 나오고 풀릴 때도 나온다. `Notify for alerts failed`는 Discord 전송이 실패했다는 뜻이다. `rule_uid`의 제목과 조건은 `monitoring/grafana/alerting-prod/rules.yml`에 있다. 지금도 조건에 걸리는지는 그 규칙의 `expr`을 `prod-prom.sh`나 `prod-logs.sh`로 조회해 확인한다.
+`WIDYU_PROD_SSH`를 바꿔 쓰는 환경이면 앞의 `ssh … widyu-prod`를 그 명령으로 바꾼다. 시각은 UTC다. 울리는 동안 같은 규칙이 되풀이해 나오고 풀릴 때도 나온다. `Notify for alerts failed`는 Discord 전송이 실패했다는 뜻이다. `rule_uid`의 제목과 조건은 `monitoring/grafana/alerting-prod/rules.yml`에 있다. 지금도 조건에 걸리는지는 그 규칙의 `expr`을 `prod-prom.sh`나 `prod-logs.sh`로 조회해 확인한다.
 
 ### DB 값을 확인할 때
 

@@ -82,7 +82,7 @@ class ProdOpsTest(unittest.TestCase):
 
     def test_로그의_토큰을_가리고_추적값과_경로는_남긴다(self):
         jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"
-        secrets = [jwt, "a" * 40, "Ab1/" * 12 + "==", "/reset/" + "0a" * 32]
+        secrets = [jwt, "a" * 40, "Ab1/" * 12 + "==", "/api/v1/reset/" + "0a" * 32, "a" * 21 + "/" + "b" * 22]
         kept = ["traceId=" + "0a" * 16, "traceId=0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f", "/api/v1/families/seniors/123/health-schedules/today", "b" * 39,
                 "com.widyu.incident.application.IncidentAlertExportService"]
         at = "1798300800000000000"
