@@ -127,6 +127,9 @@ swagger:
   url: ${SWAGGER_URL:http://localhost:8080}
 
 springdoc:
+  # springdoc 2.8부터 기본이 3.1이다. 문서를 읽는 쪽이 바뀌지 않게 지금까지의 규격을 유지한다.
+  api-docs:
+    version: openapi_3_0
   swagger-ui:
     urls-primary-name: 전체 API
 

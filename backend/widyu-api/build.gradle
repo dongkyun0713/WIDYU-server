@@ -91,8 +91,8 @@ dependencies {
     // Actuator
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
-    // Prometheus metrics (simpleclient for compatibility)
-    implementation 'io.micrometer:micrometer-registry-prometheus-simpleclient'
+    // Prometheus 지표. simpleclient용 레지스트리는 Spring Boot 3.5에서 자동 구성이 빠져 /actuator/prometheus가 404가 된다.
+    runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 
     // Test
     testImplementation 'org.springframework.boot:spring-boot-starter-test'

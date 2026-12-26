@@ -38,6 +38,8 @@ subprojects {
     ext['tomcat.version'] = '10.1.63'
     ext['netty.version'] = '4.1.142.Final'
     ext['jackson-bom.version'] = '2.21.10'
+    // Flyway 11.7은 MySQL 8.1까지만 시험해 8.4에서 기동할 때마다 경고한다.
+    ext['flyway.version'] = '11.20.3'
 
     dependencyManagement {
         imports {

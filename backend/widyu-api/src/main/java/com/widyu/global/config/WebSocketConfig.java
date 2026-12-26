@@ -7,7 +7,11 @@ import com.widyu.global.websocket.JwtHandshakeInterceptor;
 import com.widyu.global.websocket.MemberWebSocketSessions;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.TaskScheduler;
@@ -15,6 +19,7 @@ import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
@@ -22,6 +27,7 @@ import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
+import org.springframework.web.socket.messaging.SubProtocolWebSocketHandler;
 
 @Configuration
 @EnableWebSocketMessageBroker
@@ -125,5 +131,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         // 지정하지 않으면 Spring Boot가 유일한 실행기였던 수신 실행기를 응답에도 써, 응답이 수신 대기열을 한 번 더 기다렸다(#782).
         registration.taskExecutor(websocketOutboundExecutor);
         registration.interceptors(familyTopicOutboundInterceptor);
+    }
+
+    /**
+     * 서버를 내릴 때 웹 서버보다 먼저 연결을 닫는다(LLD-0239). Spring 6.2부터 STOMP가 웹 서버보다 늦게 멈춰, 지정하지 않으면
+     * 배포할 때마다 앱이 서버 종료(1001)가 아니라 비정상 끊김(1006)을 받는다.
+     */
+    @Bean
+    public SmartInitializingSingleton webSocketSessionsCloseBeforeWebServer(
+            @Qualifier("subProtocolWebSocketHandler") WebSocketHandler handler) {
+        return () -> ((SubProtocolWebSocketHandler) handler).setPhase(SmartLifecycle.DEFAULT_PHASE);
     }
 }

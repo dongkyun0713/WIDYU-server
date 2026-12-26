@@ -9,9 +9,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.web.context.WebServerGracefulShutdownLifecycle;
 import org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.web.socket.messaging.SubProtocolWebSocketHandler;
 import software.amazon.awssdk.services.s3.S3Client;
 
 @SpringBootTest
@@ -44,6 +46,7 @@ class WebSocketHeartbeatConfigTest {
     @MockBean private net.bramp.ffmpeg.FFprobe ffprobe;
 
     @Autowired private SimpleBrokerMessageHandler simpleBrokerMessageHandler;
+    @Autowired private SubProtocolWebSocketHandler subProtocolWebSocketHandler;
 
     @Test
     @DisplayName("STOMP 브로커를 띄우면 10초 하트비트와 브로커 스케줄러를 쓴다")
@@ -54,5 +57,15 @@ class WebSocketHeartbeatConfigTest {
         // then
         assertThat(heartbeat).containsExactly(10_000L, 10_000L);
         assertThat(simpleBrokerMessageHandler.getTaskScheduler()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("서버를 내리면 웹 서버보다 먼저 STOMP 연결을 닫는다")
+    void 서버를_내리면_웹_서버보다_먼저_STOMP_연결을_닫는다() {
+        // when: 단계 값이 큰 것부터 멈춘다
+        int phase = subProtocolWebSocketHandler.getPhase();
+
+        // then
+        assertThat(phase).isGreaterThan(WebServerGracefulShutdownLifecycle.SMART_LIFECYCLE_PHASE);
     }
 }

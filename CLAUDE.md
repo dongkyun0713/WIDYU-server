@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-WIDYU는 시니어(부모)와 보호자(자녀·가족)가 사진·영상을 공유하는 Spring Boot 플랫폼입니다. 포인트, 실시간 위치(WebSocket STOMP), 건강 목표를 포함합니다. Java 21, Spring Boot 3.3.5, MySQL, Redis.
+WIDYU는 시니어(부모)와 보호자(자녀·가족)가 사진·영상을 공유하는 Spring Boot 플랫폼입니다. 포인트, 실시간 위치(WebSocket STOMP), 건강 목표를 포함합니다. Java 21, Spring Boot 3.5.16, MySQL, Redis.
 
 - 도메인 불변식, 테스트 작성 규칙은 [backend/CLAUDE.md](backend/CLAUDE.md), Admin은 [admin/CLAUDE.md](admin/CLAUDE.md)를 봅니다. 설계 근거는 `docs/lld`, `docs/adr`에 있습니다.
 - 이슈, 커밋, PR, 리뷰는 [.agents/skills](.agents/skills)의 해당 `SKILL.md` 절차를 따릅니다.
