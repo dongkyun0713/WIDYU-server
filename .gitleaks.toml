@@ -1,0 +1,19 @@
+# 비밀값 검사 설정(LLD-0236). CI(.github/workflows/secret-scan.yml)와 커밋 전 검사(pre-bash-guard.sh)가 함께 쓴다.
+# 오탐은 값의 모양이나 값 자체로만 허용한다. 테스트 폴더나 문서 폴더를 통째로 빼면 그곳에 섞인 진짜 값을 놓친다.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Swagger 예시 토큰: 앞부분만 적고 말줄임표로 끝나 토큰으로 쓸 수 없다"
+regexes = ['''\.\.\.$''']
+
+[[allowlists]]
+description = "테스트 전용 AES 키: 0123456789abcdef를 두 번 이은 글자와 그 Base64. 운영과 개발 키는 환경변수로 받는다(LLD-0028)"
+regexes = [
+  '''^(0123456789abcdef){2}$''',
+  '''^MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=$''',
+]
+
+[[allowlists]]
+description = "네이버 로그인 단위 테스트의 가짜 리프레시 토큰: 특수문자 인코딩 확인용 16글자"
+regexes = ['''^c8ce\+Mj/isO4Se==$''']
