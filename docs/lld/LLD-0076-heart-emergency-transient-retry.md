@@ -54,6 +54,7 @@ API 계약 변경 없음. `POST /api/v1/sensor/batches`, WebSocket `/app/sensor/
    - 재시도에서 같은 객체를 `save()`하면 Spring Data는 id가 있어 `merge`한다. Hibernate 6.5는 그 id의 행이 없으면 새 행으로 INSERT하고 새 id를 받는다. 통합 테스트 SQL 로그에서 `decision_record` INSERT → 락 충돌 → 같은 id SELECT(없음) → `decision_record` INSERT → 심박·위급·outbox INSERT 순서를 확인했다.
    - 호출자는 이후 `decisionId`(문자열)만 쓰고 surrogate id는 쓰지 않는다.
    - 엔티티 사본을 만드는 방식(`toBuilder`)도 검토했다. 현재 버전에서 필요하지 않고 widyu-domain 변경이 생겨 채택하지 않았다. 이 merge 동작이 Hibernate 업그레이드로 바뀌면 배치 재시도 통합 테스트가 실패하므로 그때 사본 저장으로 바꾼다.
+   - **2026-12-27 바뀜(#1335)**: Hibernate 6.6은 없는 행의 merge를 `OptimisticLockException`으로 끝낸다. 예고한 대로 통합 테스트가 실패해, 시도마다 `decision.toBuilder().build()`로 만든 id 없는 사본을 저장한다(LLD-0239).
 4. 부수효과
    - AI 판정은 `saveBatchSample()` 호출 전에 끝나므로 재시도해도 AI를 다시 부르지 않는다.
    - 보호자 알림 outbox는 같은 트랜잭션에서 저장되고 커밋 후에만 발송 작업을 제출한다(LLD-0036). 실패한 시도의 outbox 행과 발송 제출은 남지 않는다.

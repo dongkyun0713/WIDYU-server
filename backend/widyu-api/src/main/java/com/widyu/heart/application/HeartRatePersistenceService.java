@@ -104,7 +104,9 @@ public class HeartRatePersistenceService {
             DecisionRecord decision
     ) {
         if (decision != null) {
-            decisionRecordRepository.save(decision);
+            // 롤백된 앞 시도가 decision에 id를 채워 둔다. 그대로 저장하면 Hibernate 6.6이 없는 행의 수정으로 보고
+            // 예외를 던져 재시도가 실패한다. 시도마다 id 없는 사본을 저장한다(LLD-0239).
+            decisionRecordRepository.save(decision.toBuilder().build());
         }
 
         heartRateEventRepository.save(

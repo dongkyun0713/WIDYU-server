@@ -3,6 +3,7 @@ package com.widyu.heart.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -139,7 +140,9 @@ class HeartRatePersistenceServiceTest {
         // 판정 저장, 심박 이벤트, 위급이 이 @Transactional 메서드 하나 안에서 일어난다.
         // 어느 하나가 터지면 판정 행도 함께 롤백돼 「알림 없이 판정만 남는」 자료가 생기지 않는다.
         InOrder inOrder = inOrder(decisionRecordRepository, heartRateEventRepository, heartRateEmergencyRepository);
-        inOrder.verify(decisionRecordRepository).save(decision);
+        // 재시도에 다시 쓸 수 있게 원본이 아니라 id 없는 사본을 저장한다(LLD-0239).
+        inOrder.verify(decisionRecordRepository).save(argThat(saved -> saved != decision
+                && saved.getDecisionId().equals(decision.getDecisionId())));
         inOrder.verify(heartRateEventRepository).save(any(HeartRateEvent.class));
         inOrder.verify(heartRateEmergencyRepository).save(any(HeartRateEmergency.class));
         then(emergencyNotificationService).shouldHaveNoInteractions();

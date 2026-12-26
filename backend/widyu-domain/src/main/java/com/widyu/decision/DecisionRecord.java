@@ -122,7 +122,7 @@ public class DecisionRecord extends BaseTimeEntity {
     @Column(name = "fall_post_ready")
     private Boolean fallPostReady;
 
-    @Builder
+    @Builder(toBuilder = true)
     private DecisionRecord(
             String decisionId, Long memberId, String runId, String streamIdsUsed, Long decisionAtMs,
             String decisionOutput, String deciderId, String deciderVersion, Long inputCutoffMs,

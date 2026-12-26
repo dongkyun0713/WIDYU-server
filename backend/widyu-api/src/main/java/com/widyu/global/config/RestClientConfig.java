@@ -2,11 +2,11 @@ package com.widyu.global.config;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
-import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.OkHttp3ClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestTemplate;
@@ -22,21 +22,25 @@ public class RestClientConfig {
 
     @Bean
     public RestClient restClient() {
-        RestTemplate restTemplate =
-                new RestTemplateBuilder()
-                        .setConnectTimeout(Duration.ofSeconds(10))
-                        .setReadTimeout(Duration.ofSeconds(5))
-                        .build();
-
-        return RestClient.create(restTemplate);
+        return RestClient.create(okHttpRestTemplate(new RestTemplateBuilder(), 10_000, 5_000));
     }
 
     @Bean(name = "aiRestTemplate")
     public RestTemplate aiRestTemplate(RestTemplateBuilder restTemplateBuilder) {
-        return restTemplateBuilder
-                .setConnectTimeout(Duration.ofMillis(aiConnectTimeout))
-                .setReadTimeout(Duration.ofMillis(aiReadTimeout))
-                .build();
+        return okHttpRestTemplate(restTemplateBuilder, aiConnectTimeout, aiReadTimeout);
+    }
+
+    /**
+     * 소셜 로그인과 심박 AI 호출을 OkHttp로 고정한다(LLD-0239). Spring Boot 3.4부터 OkHttp를 자동으로 고르지 않아, 지정하지 않으면
+     * JDK HttpClient로 바뀐다. 그러면 본문을 받다 시간이 초과됐을 때 {@code SocketTimeoutException}이 아니라
+     * {@code IOException: closed}가 나와 심박 AI 지표에서 timeout이 error로 세어진다. 이 팩토리는 Spring Framework 7에서 없어지므로 Spring Boot 4로 올릴 때 바꿔야 한다.
+     */
+    @SuppressWarnings("removal")
+    static RestTemplate okHttpRestTemplate(RestTemplateBuilder builder, int connectTimeoutMs, int readTimeoutMs) {
+        OkHttp3ClientHttpRequestFactory requestFactory = new OkHttp3ClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(connectTimeoutMs);
+        requestFactory.setReadTimeout(readTimeoutMs);
+        return builder.requestFactory(() -> requestFactory).build();
     }
 
     /** ver3(0단계) 전송 전용(LLD-0220 5.4). 시간 제한은 ver2와 같은 {@code ai.server.*} 값을 쓴다. */

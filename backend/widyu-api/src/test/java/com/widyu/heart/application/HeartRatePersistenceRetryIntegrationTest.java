@@ -66,8 +66,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>위급 기록 저장에서 락 충돌을 일으킨다. 그 앞의 판정 기록·심박 이벤트 INSERT가 이미 실행된 뒤라,
  * 실패한 시도가 남긴 것이 롤백으로 지워지는지와 재시도가 판정 기록을 다시 저장할 수 있는지를 함께 본다.
- * 판정 기록은 첫 시도의 INSERT로 IDENTITY id가 채워진 채 재시도에 다시 넘어온다. Hibernate가 없는 행의
- * merge를 새 행 삽입으로 처리하기 때문에 저장된다(LLD-0076 5절 3). 이 동작이 바뀌면 배치 재시도 테스트가 실패한다.
+ * Hibernate 6.6은 없는 행의 merge를 예외로 끝내므로, 서비스는 시도마다 id 없는 사본을 저장한다(LLD-0239).
+ * 첫 시도에서 id가 채워진 판정 기록을 그대로 다시 저장하면 배치 재시도 테스트가 실패한다.
  * 위급 사건은 저장 트랜잭션이 끝난 뒤 호출자가 열므로(LLD-0160), 저장이 몇 번 시도되든 이 서비스는 사건을 열지 않는다.
  */
 @DataJpaTest(properties = {"fcm.delivery.max-retries=5", "fcm.delivery.normal-ttl=24h", "fcm.delivery.emergency-ttl=5m"})
