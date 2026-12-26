@@ -40,6 +40,7 @@ import java.util.function.IntSupplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -130,6 +131,9 @@ class WebSocketSessionAckIntegrationTest {
     /** 업무 서비스 대역이 실행된 스레드 이름(번호 제외). 느린 처리가 전용 실행기에서 도는지 본다(LLD-0091 AC2). */
     private final Set<String> heartThreads = ConcurrentHashMap.newKeySet();
     private final Set<String> sensorThreads = ConcurrentHashMap.newKeySet();
+
+    /** 회원별로 심박 처리 로그에 찍히는 traceId. 연결마다 회원을 다르게 써 연결별 값을 본다(LLD-0238). */
+    private final Map<Long, Set<String>> heartTraceIds = new ConcurrentHashMap<>();
 
     @LocalServerPort private int port;
 
@@ -329,6 +333,29 @@ class WebSocketSessionAckIntegrationTest {
     }
 
     @Test
+    @DisplayName("WebSocket 메시지는 그 연결의 핸드셰이크 요청 ID로 처리한다")
+    void WebSocket_메시지는_연결의_핸드셰이크_요청_ID로_처리한다() throws Exception {
+        // given
+        stubCollaborators();
+        try (Harness harness = new Harness()) {
+            Client a = harness.connect("A", 9101L, null);
+            Client b = harness.connect("B", 9102L, null);
+
+            // when
+            for (int seq = 0; seq < N; seq++) {
+                a.sendHeart(seq);
+                b.sendHeart(seq);
+            }
+            awaitQuiet(() -> a.total() + b.total(), 2 * N);
+
+            // then
+            assertThat(heartTraceIds.get(9101L)).hasSize(1).doesNotContain("null");
+            assertThat(heartTraceIds.get(9102L)).hasSize(1).doesNotContain("null");
+            assertThat(heartTraceIds.get(9101L)).doesNotContainAnyElementsOf(heartTraceIds.get(9102L));
+        }
+    }
+
+    @Test
     @DisplayName("응답 채널은 수신 실행기가 아닌 응답 전용 실행기를 쓴다")
     void 응답_채널은_응답_전용_실행기를_쓴다() {
         // when / then
@@ -359,6 +386,8 @@ class WebSocketSessionAckIntegrationTest {
         given(heartRateService.processHeartRate(anyLong(), any(HeartRateSingleRequest.class)))
                 .willAnswer(invocation -> {
                     heartThreads.add(threadPrefix());
+                    heartTraceIds.computeIfAbsent(invocation.getArgument(0), id -> ConcurrentHashMap.newKeySet())
+                            .add(String.valueOf(MDC.get("traceId")));
                     HeartRateSingleRequest request = invocation.getArgument(1);
                     return HeartRateStatusResponse.of(invocation.getArgument(0), HeartRateStatus.NORMAL,
                             request.heartRate(), request.measuredAt());

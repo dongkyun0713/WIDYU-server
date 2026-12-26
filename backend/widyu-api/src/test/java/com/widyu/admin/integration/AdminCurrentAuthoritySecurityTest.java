@@ -26,6 +26,8 @@ import com.widyu.auth.infrastructure.AuthLimitStore;
 import com.widyu.auth.infrastructure.ClientIpResolver;
 import com.widyu.global.config.SecurityConfig;
 import com.widyu.global.entity.Status;
+import com.widyu.global.error.BusinessException;
+import com.widyu.global.error.ErrorCode;
 import com.widyu.global.security.ActiveMemberValidator;
 import com.widyu.global.security.JwtTokenProvider;
 import com.widyu.global.util.MemberUtil;
@@ -115,6 +117,21 @@ class AdminCurrentAuthoritySecurityTest {
         // when & then
         mockMvc.perform(get("/api/v1/admin/probe").header(HttpHeaders.AUTHORIZATION, "Bearer admin-access"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("보안 필터가 거절한 응답에도 Nginx가 넘긴 요청 ID를 돌려준다")
+    void 보안_필터가_거절한_응답에도_요청_ID를_돌려준다() throws Exception {
+        // given
+        given(jwtTokenProvider.retrieveAccessToken("expired"))
+                .willThrow(new BusinessException(ErrorCode.UNAUTHORIZED));
+
+        // when & then
+        mockMvc.perform(get("/api/v1/admin/probe")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer expired")
+                        .header("X-Trace-Id", "0123456789abcdef0123456789abcdef"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("X-Trace-Id", "0123456789abcdef0123456789abcdef"));
     }
 
     @Test

@@ -61,7 +61,7 @@ promtail이 `/var/lib/docker/containers/*/*-json.log`를 읽기 전용으로 읽
 | 개발처럼 Docker 소켓 연결 | 소켓을 읽는 권한은 호스트 전체 권한과 같다. 운영은 이미 일부러 뺐다 |
 | 앱이 파일로 로그를 쓰게 함 | `/app/logs` 볼륨은 root 소유라 앱 사용자(`spring`)가 쓰지 못한다(이미지로 확인). 판정 서버 로그는 여전히 못 모은다 |
 
-- **모으는 것**: `widyu-api-prod`, `widyu-ai`, `widyu-stage0`. Nginx 접속 로그에는 이용자 IP와 회원 번호가 든 경로가 있어 모으지 않는다. 서버의 `docker logs`(20MB×5)로만 본다.
+- **모으는 것**: `widyu-api-prod`, `widyu-ai`, `widyu-stage0`. Nginx 접속 로그에는 이용자 IP와 회원 번호가 든 경로가 있어 모으지 않는다. 서버의 `docker logs`(20MB×5)로만 본다. 이후 [LLD-0238](LLD-0238-request-id-tracing.md)에서 IP와 경로를 뺀 접속 줄만 `widyu-nginx-prod`로 모은다.
 - **개인정보**: API 로그의 전화번호와 이메일은 가려져 있고(`PiiMaskingUtil`) 회원 번호는 그대로 남는다. Loki와 Grafana는 서버 안쪽 주소에만 열려 있다.
 - **보존**: 30일. 이미 문서에 있던 값이다. 위급 알림이 왜 안 갔는지 되짚는 기간으로 본다.
 - **디스크**: Loki에는 용량 상한 기능이 없다. 대신 수집 속도를 1MB/s로 묶고(기본값 4MB/s) 디스크 80% 알림을 둔다. 상한을 넘은 로그는 promtail이 다시 보내다가 버리며, 원본은 컨테이너 로그에 남는다. 나머지는 크기가 정해져 있다: 컨테이너 로그 합계 최대 약 620MB, Prometheus 2GB.

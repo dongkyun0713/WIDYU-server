@@ -24,11 +24,25 @@ scrape_configs:
             service: attrs.tag
       - labels:
           service:
-      # API와 판정 서버만 모은다. Nginx 접속 로그에는 이용자 IP가 있어 서버의 docker logs로만 본다.
       - match:
-          selector: '{service!~"widyu-api-prod|widyu-ai|widyu-stage0"}'
+          selector: '{service!~"widyu-api-prod|widyu-ai|widyu-stage0|widyu-nginx-prod"}'
           action: drop
       - docker: {}
+      # Nginx는 접속 로그에서 메서드, 상태, 시간, 요청 ID만 남긴다. 이용자 IP와 회원 번호가 든 경로, 그리고 둘이 섞인
+      # 오류 로그는 Loki에 넣지 않고 서버의 docker logs로만 본다(LLD-0238). 형식은 nginx/prod/nginx.conf의 safe다.
+      - match:
+          selector: '{service="widyu-nginx-prod"} !~ "^\\S+ \"[^\"]*\" \\d{3} \\d+ rt=\\S+ urt=[^\"]+ rid=[0-9a-f]{32}\\s*$"'
+          action: drop
+      - match:
+          selector: '{service="widyu-nginx-prod"}'
+          stages:
+            - regex:
+                expression: '^\S+ "(?P<method>[A-Z]*)[^"]*" (?P<result>.+ rid=[0-9a-f]{32})\s*$'
+            - template:
+                source: access
+                template: '[NGINX] {{ .method }} {{ .result }}'
+            - output:
+                source: access
       # 판정 서버는 파이썬이라 경고 수준 이름이 WARNING이다.
       - regex:
           expression: '.* (?P<level>TRACE|DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL) .*'

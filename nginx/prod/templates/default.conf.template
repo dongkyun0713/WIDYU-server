@@ -42,6 +42,8 @@ server {
     proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header X-Forwarded-Prefix "";
     proxy_set_header X-Forwarded-Ssl on;
+    # 이용자가 보낸 값을 버리고 Nginx가 만든 ID로 덮어쓴다. 접속 로그의 rid와 같다(LLD-0238).
+    proxy_set_header X-Trace-Id $request_id;
     proxy_set_header Connection "";
     location /api/ { proxy_pass http://$spring_backend; }
     location /ws/ {
@@ -55,6 +57,7 @@ server {
         proxy_set_header X-Forwarded-Port $server_port;
         proxy_set_header X-Forwarded-Prefix "";
         proxy_set_header X-Forwarded-Ssl on;
+        proxy_set_header X-Trace-Id $request_id;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_read_timeout 3600s;

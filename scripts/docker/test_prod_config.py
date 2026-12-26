@@ -208,6 +208,21 @@ class ProductionComposeTest(unittest.TestCase):
                        "X-Forwarded-Prefix \"\"", "X-Forwarded-Ssl on"):
             self.assertGreaterEqual(template.count(header), 2, header)
 
+    def test_nginx_request_id_reaches_the_app_and_the_access_log(self):
+        for name, formats, proxies in (("nginx/prod/templates/default.conf.template", "nginx/prod/nginx.conf", None),
+                                       ("nginx/nginx.conf", "nginx/nginx.conf", "http://spring_backend")):
+            with self.subTest(name=name):
+                for log_format in re.findall(r"log_format [^;]+;", (ROOT / formats).read_text()):
+                    self.assertIn("rid=$request_id'", log_format)
+                for location in re.findall(r"location [^{]+\{([^}]*)\}", (ROOT / name).read_text()):
+                    # location에 proxy_set_header가 하나라도 있으면 server의 값이 통째로 사라진다.
+                    if "proxy_set_header" in location and (proxies is None or proxies in location):
+                        self.assertIn("proxy_set_header X-Trace-Id $request_id;", location)
+        server = re.sub(r"location [^{]+\{[^}]*\}", "", (ROOT / "nginx/prod/templates/default.conf.template").read_text())
+        self.assertIn("proxy_set_header X-Trace-Id $request_id;", server)
+        # promtail은 로그의 tag로 컨테이너를 구분한다. 없으면 Nginx 줄이 Loki에 들어가지 않는다.
+        self.assertEqual(self.config()["services"]["nginx"]["logging"]["options"]["tag"], "{{.Name}}")
+
     def test_api_trusts_exactly_the_fixed_docker_network(self):
         config = self.config(AUTH_PROXY_TRUSTEDCIDRS="0.0.0.0/0")
         network = config["networks"]["widyu-network"]
