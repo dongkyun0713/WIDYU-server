@@ -1,7 +1,7 @@
 # Multi-stage build for Spring Boot multi-module project
 
 # Stage 1: Build stage
-FROM --platform=$BUILDPLATFORM gradle:8.5-jdk21 AS builder
+FROM --platform=$BUILDPLATFORM gradle:8.14-jdk21 AS builder
 
 WORKDIR /app
 
