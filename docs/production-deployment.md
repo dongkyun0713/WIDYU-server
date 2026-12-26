@@ -147,6 +147,19 @@ aws ssm start-session \
 
 배포는 API 메트릭과 [Prometheus 준비 상태](https://prometheus.io/docs/prometheus/latest/management_api/), [Loki 준비 상태](https://grafana.com/docs/loki/latest/reference/loki-http-api/), Grafana /api/health가 응답해야 성공한다. 이는 수집 완료 검증을 대체하지 않는다. 실서버에서 Prometheus의 widyu-api/node-exporter 타깃이 UP인지, Grafana Explore에서 Prometheus 조회와 새 Loki 로그 조회가 되는지 확인한다. API와 같은 EC2를 사용하므로 메모리·디스크 증가량도 함께 확인한다.
 
+## 서버 점검
+
+`scripts/ops/`의 스크립트로 내 PC에서 서버를 조회한다. 모두 읽기 전용이다. SSM 터널을 거치는 SSH 접속이 먼저 준비돼 있어야 한다. 접속 명령의 기본값은 `ssh -F $HOME/widyu-prod-env/ssh_config widyu-prod`이고 `WIDYU_PROD_SSH`로 바꾼다.
+
+```bash
+bash scripts/ops/prod-status.sh 30                    # 컨테이너, 메모리, 디스크, health, 인증서, 최근 30분 ERROR 수
+bash scripts/ops/prod-prom.sh 'up' --range 1h         # 지표. --range를 빼면 지금 값
+bash scripts/ops/prod-logs.sh '{service="widyu-api-prod", level="ERROR"}' --since 1h --limit 50
+bash scripts/ops/prod-db-ro.sh 'SELECT COUNT(*) FROM member'
+```
+
+DB 조회는 서버의 `/home/ec2-user/.widyu-db-ro.cnf`(권한 600)에 적힌 조회 전용 계정을 쓴다. 처음 실행하면 서버가 `mysql:8.4` 이미지를 받는다. 상황별 조회문과 하면 안 되는 일은 [ops 스킬](../.agents/skills/ops/SKILL.md)에 있다.
+
 ## Nginx와 Docker 네트워크
 
 운영 컨테이너는 고정된 대역 `10.203.0.0/24`를 쓴다. API는 이 대역에서 온 요청만 Nginx가 보낸 것으로 믿고 이용자 IP를 읽는다. Compose가 같은 값을 `AUTH_PROXY_TRUSTEDCIDRS`로 넣으므로 환경 파일이나 Bitwarden에 이 항목을 두지 않는다. 있어도 쓰지 않는다. 운영 VPC 대역은 이 값과 겹치지 않아야 한다. 겹치면 컨테이너가 RDS에 접속하지 못한다.

@@ -222,6 +222,8 @@ SELECT f.id FROM fcm_notification f JOIN wd_decisions d ON d.decision_id = f.dec
 4. `wd_exports.s3_key`가 있는 모든 zip도 같은 방식으로 삭제하고 `Errors` 없음과 전건 404를 확인한다.
 5. 연구 책임자가 반출 대장의 모든 사본 삭제를 확인한다. 회신이 없으면 완료 처리하지 않는다.
 
+**버전 관리가 켜진 버킷(운영, LLD-0231)에서는 위 확인만으로 삭제가 끝나지 않는다.** 버전 ID 없이 지우면 삭제 표시만 생기고 원문은 옛 버전으로 남는데 `head-object`는 404를 준다. 1번과 4번의 모든 키에 대해 `list-object-versions`로 `Versions`와 `DeleteMarkers`의 모든 버전 ID를 찾아 지정해 지우고, 다시 조회해 둘 다 비었는지 확인한다. `--prefix`는 앞부분만 같은 다른 키도 돌려주므로 `Key`가 정확히 같은 것만 지운다. 앱의 S3 사용자에게는 옛 버전을 지울 권한이 없어 `s3:ListBucketVersions`와 `s3:DeleteObjectVersion` 권한이 있는 관리자가 실행한다. 이 확인이 끝나기 전에는 RDB 삭제를 시작하지 않는다.
+
 S3 삭제가 일부 실패하면 `sensor_batch`, `sensor_object`, `run_export` 인덱스 행을 보존한 채 실패 키만 재시도한다. 이 인덱스가 남은 객체를 찾는 유일한 기준이다.
 
 ## 5. RDB 삭제

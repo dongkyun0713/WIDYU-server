@@ -258,6 +258,9 @@ Resources:
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
+      # 앱이 지우거나 덮어쓴 객체를 되찾을 수 있게 옛 버전을 남긴다. 옛 버전을 만료시키는 규칙도 넣지 않는다.
+      VersioningConfiguration:
+        Status: Enabled
       # 서명 주소로 직접 올릴 때 완료 요청에 쓸 ETag를 읽게 한다.
       CorsConfiguration:
         CorsRules:
