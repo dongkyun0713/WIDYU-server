@@ -148,7 +148,7 @@ Grafana가 1분마다 규칙을 평가해 Discord로 보낸다. 규칙은 `monit
 
 ## 9. 미결정 사항 (Open Questions)
 
-- [ ] 1. 서버 전체가 멈추면 같은 서버의 Grafana도 멈춰 알림이 오지 않는다. 서버 밖에서 `/actuator/health`를 확인할 수단을 정해야 한다.
+- [x] 1. 서버 전체가 멈추면 같은 서버의 Grafana도 멈춰 알림이 오지 않는다. GitHub Actions 예약 실행으로 서버 밖에서 확인한다([LLD-0237](LLD-0237-external-uptime-check.md)).
 - [ ] 2. 로그 보존 30일이 맞는가. 실제 하루 용량은 운영에서 재야 한다.
 - [ ] 3. RDS의 저장 공간, CPU, 연결 수는 CloudWatch 알림으로 따로 걸어야 한다.
 - [ ] 4. promtail 공식 이미지의 `latest`는 2026-03-25에 만든 3.6.8이고 그 뒤 새 판이 없다. 다른 수집기로 옮길 시점을 정해야 한다. 개발 서버도 같다.
