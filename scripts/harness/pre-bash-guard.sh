@@ -32,6 +32,10 @@
 # 한계: 대상 트리의 HEAD 만 본다. 다른 브랜치를 refspec 으로 push 하거나
 # gh pr create --head 로 다른 브랜치를 지정하면 그 브랜치가 아니라 HEAD 를 확인한다.
 #
+# 커밋 전 비밀값 검사 (LLD-0236): git commit 이면 커밋될 내용을 gitleaks 로 검사해 발견 시 차단한다.
+# 이 훅은 명령 실행 전에 돌아 "git add x && git commit" 의 x 가 아직 인덱스에 없다. 인덱스 사본에
+# 같은 add 를 재현해 검사한다. gitleaks 가 없거나 실행에 실패하면 경고 후 통과한다(CI 가 다시 검사).
+#
 # 판정부를 인용 heredoc(<<'PYEOF')으로 넘긴다. 셸이 내용을 건드리지 않으므로
 # 파이썬 안에서 따옴표를 자유롭게 쓸 수 있다. python3 -c 로 넣던 때는 이스케이프가
 # 꼬여 실제로 문법 오류를 냈다.
@@ -43,7 +47,7 @@ input="$(cat)"
 HARNESS_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 VERDICT="$(python3 - "$input" "$HARNESS_DIR" <<'PYEOF'
-import datetime, json, os, re, shlex, subprocess, sys
+import datetime, json, os, re, shlex, shutil, subprocess, sys, tempfile
 
 try:
     data = json.loads(sys.argv[1])
@@ -352,7 +356,73 @@ def push_gate(env, argv, cwd):
             "(Codex 는 수 분 걸릴 수 있습니다. 서브에이전트는 백그라운드로 실행하세요)")
 
 
+def git_call(argv):
+    """git 명령이면 (-C 경로, 서브커맨드, 인자) 를, 아니면 (None, None, []) 을 돌려준다."""
+    if argv[0].rsplit("/", 1)[-1] != "git":
+        return None, None, []
+    args, tree = argv[1:], None
+    while len(args) >= 2 and args[0] in ("-C", "-c"):
+        if args[0] == "-C":
+            tree = args[1]
+        args = args[2:]
+    return tree, (args[0] if args else None), args[1:]
+
+
+def secret_gate(argv, cwd, adds):
+    """커밋될 내용에 비밀값이 있으면 차단 사유를 돌려준다. adds 는 같은 명령에서 앞서 나온 git add 목록."""
+    ctree, sub, args = git_call(argv)
+    if sub not in ("add", "commit"):
+        return None
+    tree = os.path.join(cwd, os.path.expanduser(os.path.expandvars(ctree))) if ctree else cwd
+    if sub == "add":
+        adds.append((tree, args))
+        return None
+
+    def skip(why):
+        sys.stderr.write(f"경고: 커밋 전 비밀값 검사를 건너뜁니다 — {why}\n")
+        return None
+
+    if not shutil.which("gitleaks"):
+        return skip("gitleaks 가 없습니다. 설치: brew install gitleaks")
+    top, index = git_out(tree, "rev-parse", "--show-toplevel"), git_out(tree, "rev-parse", "--git-path", "index")
+    if not top or not index:
+        return skip(f"git 작업 트리를 찾지 못했습니다({tree})")
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": os.path.join(tmp, "index")}
+
+        def stage(where, *add_args):
+            return subprocess.run(["git", "-C", where, "add", *add_args], env=env, timeout=10,
+                                  stdin=subprocess.DEVNULL, capture_output=True)
+
+        try:
+            if os.path.exists(os.path.join(tree, index)):
+                shutil.copy(os.path.join(tree, index), env["GIT_INDEX_FILE"])
+            for where, add_args in adds:
+                if git_out(where, "rev-parse", "--show-toplevel") == top:
+                    stage(where, *[os.path.expandvars(a) for a in add_args])
+            if "a" in shorts(args) or "all" in longs(args):
+                stage(top, "-u")
+            else:
+                # git commit <경로> 는 인덱스와 무관하게 그 파일을 커밋한다. 메시지 같은 옵션 값은 파일이 아니라 걸러진다.
+                for path in operands(args):
+                    if os.path.exists(os.path.join(tree, path)):
+                        stage(tree, "--", path)
+            r = subprocess.run(["gitleaks", "git", top, "--staged", "--redact=100", "--no-banner",
+                                "--log-level=error", "--exit-code=3", "-f", "json", "-r", "-"],
+                               env=env, capture_output=True, text=True, timeout=20)
+            if r.returncode == 0:
+                return None
+            if r.returncode != 3:
+                return skip("gitleaks 실행이 실패했습니다")
+            found = sorted({f"{f['File']}:{f['StartLine']}({f['RuleID']})" for f in json.loads(r.stdout)})
+        except Exception as e:
+            return skip(f"검사 중 오류가 났습니다({type(e).__name__})")
+    return ("커밋에 비밀값으로 보이는 내용이 있습니다: " + ", ".join(found) + ". 값을 지우고 환경변수로 받으세요. "
+            "오탐이면 .gitleaks.toml 에 이유와 함께 추가하세요.")
+
+
 cwd = data.get("cwd") or os.getcwd()
+adds = []
 for seg in scan(cmd):
     parsed = argv_of(seg)
     if parsed is None:
@@ -365,7 +435,7 @@ for seg in scan(cmd):
     if argv and argv[0] == "cd":           # 같은 명령의 앞선 cd 가 대상 작업 트리를 정한다
         cwd = os.path.join(cwd, os.path.expanduser(os.path.expandvars(argv[1] if len(argv) > 1 else "~")))
         continue
-    msg = push_gate(env, argv, cwd) if argv else None
+    msg = (secret_gate(argv, cwd, adds) or push_gate(env, argv, cwd)) if argv else None
     if msg:
         print(msg)
         sys.exit(2)

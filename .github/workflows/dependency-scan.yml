@@ -1,0 +1,86 @@
+name: Dependency scan
+
+# 알려진 취약점(HIGH, CRITICAL)을 실행 요약에 남긴다. 발견해도 실패로 끝내지 않는다(LLD-0236).
+# 코드가 그대로여도 새 취약점이 공개되므로 주 1회 develop도 검사한다.
+on:
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - '**/build.gradle'
+      - 'settings.gradle'
+      - 'gradle/**'
+      - 'admin/package-lock.json'
+      - '**/Dockerfile'
+      - '.github/workflows/dependency-scan.yml'
+  schedule:
+    - cron: '0 1 * * 1'
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_MISCONFIG_SCANNERS: dockerfile
+  # Trivy 공식 이미지 저장소의 응답 제한에 걸리면 AWS 사본에서 받는다.
+  TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2
+  TRIVY_JAVA_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1
+
+jobs:
+  trivy:
+    # 포크에서는 예약 실행을 돌리지 않는다.
+    if: github.repository == 'GB-able/WIDYU-server'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Gradle 잠금 파일이 없어 소스만 검사하면 백엔드 라이브러리가 한 건도 잡히지 않는다. 이미지를 만들어 그 안의 JAR를 본다.
+      - name: Build images
+        run: |
+          docker build --tag widyu-api:scan .
+          docker build --tag widyu-alert-relay:scan monitoring/alert-relay
+      - name: Scan admin packages and Dockerfiles
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          format: json
+          output: trivy-source.json
+      - name: Scan API image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: widyu-api:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: json
+          output: trivy-api.json
+      - name: Scan alert relay image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          skip-setup-trivy: true
+          scan-type: image
+          image-ref: widyu-alert-relay:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: json
+          output: trivy-relay.json
+      - name: Write summary
+        run: |
+          set -euo pipefail
+          for name in source api relay; do
+            jq -r --arg name "$name" '
+              [.Results[]? | .Target as $t | ((.Vulnerabilities // [])[] | {t: $t, s: .Severity, id: .VulnerabilityID, p: "\(.PkgName) \(.InstalledVersion)", f: (.FixedVersion // "" | if . == "" then "없음" else . end)}),
+                                              ((.Misconfigurations // [])[] | {t: $t, s: .Severity, id: .ID, p: .Title, f: "-"})]
+              | unique
+              | "## \($name): CRITICAL \(map(select(.s == "CRITICAL")) | length)건, HIGH \(map(select(.s == "HIGH")) | length)건\n",
+                (if length == 0 then empty else "| 등급 | 번호 | 대상 | 고친 버전 |\n| --- | --- | --- | --- |" end),
+                (sort_by(.s, .p)[] | "| \(.s) | \(.id) | \(.p) | \(.f) |")
+            ' "trivy-$name.json"
+            echo
+          done | tee -a "$GITHUB_STEP_SUMMARY"

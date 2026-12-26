@@ -9,6 +9,7 @@ WIDYU는 시니어와 보호자가 사진·영상을 공유하는 플랫폼이�
 - 관련 [ADR](docs/adr/README.md), [LLD](docs/lld/README.md), [ERD](docs/erd/ERD-0001-initial-domain.md)를 필요한 범위만 읽는다.
 - 하네스 설정·검증·Claude 호환 동작은 [운영 가이드](docs/harness/codex.md)를 읽는다.
 - 이슈·PR·설계·운영 문서를 작성하거나 다듬을 때는 [write 스킬](.agents/skills/write/SKILL.md)을 적용한다.
+- 운영 서버의 상태, 지표, 로그, DB를 확인할 때는 [ops 스킬](.agents/skills/ops/SKILL.md)을 따른다. 읽기 전용이다.
 - 사용자 요청이 저장소 지침·스킬보다 우선한다. 적용 경로의 더 구체적인 지침을 따른다.
 
 ## 작업 흐름

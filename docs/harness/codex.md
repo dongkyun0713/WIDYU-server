@@ -9,7 +9,7 @@ Codex가 기본 구현 에이전트다. 기존 ADR → LLD → 테스트 시나�
 | [루트 AGENTS.md](../../AGENTS.md) | 공통 작업 순서·구조·완료 기준 |
 | [backend/AGENTS.md](../../backend/AGENTS.md) | 기존 도메인 지도·불변식·테스트 규칙 |
 | [admin/AGENTS.md](../../admin/AGENTS.md) | React 대시보드 실행·검증 |
-| [.agents/skills](../../.agents/skills) | issue / implement / review / commit / pr / write의 원본 |
+| [.agents/skills](../../.agents/skills) | issue / implement / review / commit / pr / write / ops의 원본 |
 | [.codex/config.toml](../../.codex/config.toml) | Codex 훅 설정 |
 | [scripts/harness](../../scripts/harness) | 공통 검사와 Codex/Claude 어댑터 |
 | CLAUDE.md, backend/CLAUDE.md, admin/CLAUDE.md | 기존 상세 내용을 보존한 Claude 전용 지침 |
@@ -36,6 +36,7 @@ Codex CLI 0.153.4는 연결된 worktree의 **훅 정의를 원본 checkout에서
 | 경로 | 동작 |
 | --- | --- |
 | Codex PreToolUse / Bash | 기존 위험 명령 검사 후 직접 파일 쓰기·인라인 스크립트를 차단하고 apply_patch로 안내 |
+| Claude, Codex PreToolUse / `git commit` | 커밋될 내용을 gitleaks로 검사해 비밀값이 있으면 차단. gitleaks가 없으면 경고 후 통과([LLD-0236](../lld/LLD-0236-secret-and-dependency-scan.md)) |
 | Codex PreToolUse / apply_patch | worktree 경계 확인 → Git 무시 비추적 파일만 있으면 허용 → 나머지는 보호 브랜치·세션×브랜치 ack 확인 |
 | Codex Stop | 작업 트리 Java 정적 검사. 실패하면 후속 수정 요청 1회, 재진입에서는 미해결 경고. LLM 호출·컴파일·테스트 없음 |
 | verify.sh | 정적 검사 → 하네스 변경 시 회귀 테스트 → backend compileJava·영향 모듈 테스트 → admin lint/build |

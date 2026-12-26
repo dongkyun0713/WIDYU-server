@@ -1,0 +1,74 @@
+# 라이브러리 갱신 PR을 생태계마다 주 1회 하나로 묶어 연다(LLD-0236).
+# 큰 버전(major) 갱신은 코드 수정이 따르므로 자동으로 열지 않는다. 액션은 태그가 큰 버전뿐이라(v4 등) 예외다.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 1
+    groups:
+      gradle:
+        patterns: ['*']
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    labels: [Setting]
+    commit-message:
+      prefix: build
+
+  - package-ecosystem: npm
+    directory: /admin
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 1
+    groups:
+      admin-npm:
+        patterns: ['*']
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    labels: [Setting]
+    commit-message:
+      prefix: build
+
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /monitoring/alert-relay
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 1
+    groups:
+      docker:
+        patterns: ['*']
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    labels: [Setting]
+    commit-message:
+      prefix: build
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 1
+    groups:
+      github-actions:
+        patterns: ['*']
+    labels: [Setting]
+    commit-message:
+      prefix: ci
