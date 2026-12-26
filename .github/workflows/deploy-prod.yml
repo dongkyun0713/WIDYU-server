@@ -5,6 +5,8 @@ permissions:
   contents: read
   # 배포 알림의 소요 시간 계산(실행 시작 시각 조회)에만 쓴다.
   actions: read
+  # 배포 접속을 여는 AWS 역할을 받는 데 쓴다(LLD-0233).
+  id-token: write
 concurrency:
   group: deploy-prod
   cancel-in-progress: false
@@ -80,6 +82,18 @@ jobs:
           echo "$BWS_SHA256  $bws_dir/bws.zip" | sha256sum --check --quiet
           unzip -q "$bws_dir/bws.zip" bws -d "$bws_dir"
           python3 scripts/docker/fetch-prod-env.py "$bws_dir/bws" "$RUNNER_TEMP/prod.env"
+      # 배포하는 동안만 이 러너의 IP에 22번을 연다(LLD-0233).
+      - name: Assume deploy access role
+        id: aws
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.PROD_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.PROD_AWS_REGION }}
+      - name: Open SSH for this runner
+        id: open-ssh
+        env:
+          PREFIX_LIST_ID: ${{ vars.PROD_DEPLOY_SSH_PREFIX_LIST_ID }}
+        run: python3 scripts/ci/deploy-ssh-access.py open
       - name: Upload and deploy release
         id: deploy
         env:
@@ -97,7 +111,7 @@ jobs:
           printf '%s\n' "$PROD_SSH_KEY" > "$deploy_tmp/key"
           printf '%s\n' "$PROD_KNOWN_HOSTS" > "$deploy_tmp/known_hosts"
           chmod 600 "$deploy_tmp/key" "$deploy_tmp/known_hosts"
-          ssh_args=(-i "$deploy_tmp/key" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$deploy_tmp/known_hosts")
+          ssh_args=(-i "$deploy_tmp/key" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$deploy_tmp/known_hosts" -o ConnectTimeout=10 -o ConnectionAttempts=6)
           release="/home/ec2-user/widyu/releases/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           ssh "${ssh_args[@]}" "ec2-user@$PROD_HOST" "mkdir -p '$release'"
           tar -czf "$deploy_tmp/release.tgz" docker-compose.yml docker-compose.prod.yml nginx/prod monitoring scripts/docker/prod-up.sh scripts/docker/validate-prod.py admin/dist
@@ -110,6 +124,14 @@ jobs:
             "cd '$release' && tar -xzf release.tgz && PROD_ENV_FILE=/home/ec2-user/.env PROD_ENV_CANDIDATE='$env_candidate' DOCKER_IMAGE_NAME='$DOCKER_IMAGE_NAME' IMAGE_TAG='$GITHUB_SHA' PROD_DOMAIN='$PROD_DOMAIN' bash scripts/docker/prod-up.sh"
           echo "Release directory: $release" >> "$GITHUB_STEP_SUMMARY"
 
+      # 취소되면 위 단계의 trap은 몇 초 안에 끊긴다. 닫기는 별도 단계라야 끝까지 돈다.
+      - name: Close SSH
+        id: close-ssh
+        if: always() && steps.open-ssh.outcome != 'skipped'
+        env:
+          PREFIX_LIST_ID: ${{ vars.PROD_DEPLOY_SSH_PREFIX_LIST_ID }}
+        run: python3 scripts/ci/deploy-ssh-access.py close
+
       # 알림 실패가 배포 결과를 바꾸지 않게 한다(LLD-0084).
       - name: Send Discord notification
         if: always()
@@ -118,7 +140,7 @@ jobs:
           DISCORD_DEPLOY_WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL }}
           ENV_TAG: PROD
           RESULT: ${{ job.status }}
-          FAILED_STEP: ${{ steps.validate.outcome == 'failure' && '테스트·빌드 단계' || steps.image.outcome == 'failure' && '이미지 빌드 단계' || steps.prod-env.outcome == 'failure' && '환경 값 받기 단계' || steps.deploy.outcome == 'failure' && '서버 배포 단계' || '배포 준비 단계' }}
+          FAILED_STEP: ${{ steps.validate.outcome == 'failure' && '테스트·빌드 단계' || steps.image.outcome == 'failure' && '이미지 빌드 단계' || steps.prod-env.outcome == 'failure' && '환경 값 받기 단계' || (steps.aws.outcome == 'failure' || steps.open-ssh.outcome == 'failure') && 'SSH 접속 열기 단계' || steps.deploy.outcome == 'failure' && '서버 배포 단계' || steps.close-ssh.outcome == 'failure' && 'SSH 접속 닫기 단계' || '배포 준비 단계' }}
           COMMIT_SHA: ${{ github.sha }}
           ACTOR: ${{ github.actor }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

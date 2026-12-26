@@ -1,4 +1,5 @@
 """Production Compose regression checks using synthetic values, without a daemon."""
+import base64
 import importlib.util
 import json
 import os
@@ -16,7 +17,7 @@ spec.loader.exec_module(validator)
 
 
 class ProductionComposeTest(unittest.TestCase):
-    def config(self, **overrides):
+    def config(self, *options, **overrides):
         text = (ROOT / "docker-compose.yml").read_text() + (ROOT / "docker-compose.prod.yml").read_text()
         env = {key: "synthetic-test-value" for key in re.findall(r"\$\{([A-Z0-9_]+)", text)}
         env.update(PATH=os.environ["PATH"], NGINX_HTTP_PORT="80", NGINX_HTTPS_PORT="443",
@@ -25,7 +26,10 @@ class ProductionComposeTest(unittest.TestCase):
                    IMAGE_TAG="a" * 40, FIREBASE_CREDENTIALS_FILE="/dev/null",
                    JWT_ACCESS_TOKEN_EXPIRATION_TIME="3600",
                    JWT_REFRESH_TOKEN_EXPIRATION_TIME="1209600",
-                   JWT_TEMPORARY_TOKEN_EXPIRATION_TIME="1800",
+                   JWT_TEMPORARY_TOKEN_EXPIRATION_TIME="1800000",
+                   JWT_ACCESS_TOKEN_SECRET="a" * 32, JWT_REFRESH_TOKEN_SECRET="r" * 32,
+                   JWT_TEMPORARY_TOKEN_SECRET="t" * 32, OAUTH_KAKAO_APP_ID="123456",
+                   WIDYU_ENCRYPTION_AES_KEY=base64.b64encode(b"k" * 32).decode(),
                    COOLSMS_VERIFICATION_CODE_LENGTH="6",
                    AUTH_PROXY_TRUSTEDCIDRS="192.0.2.10/32,2001:db8::/64",
                    AUTH_LIMITS_SMSGLOBALDAY="1000",
@@ -34,7 +38,7 @@ class ProductionComposeTest(unittest.TestCase):
         result = subprocess.run([
             "docker", "compose", "--env-file", "/dev/null", "--project-name", "widyu-prod",
             "-f", "docker-compose.yml", "-f", "docker-compose.prod.yml",
-            "config", "--format", "json"], cwd=ROOT, env=env, capture_output=True, text=True)
+            *options, "config", "--format", "json"], cwd=ROOT, env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, "Synthetic Compose configuration failed")
         return json.loads(result.stdout)
 
@@ -98,6 +102,91 @@ class ProductionComposeTest(unittest.TestCase):
             with self.subTest(key=key):
                 with self.assertRaisesRegex(ValueError, message):
                     validator.validate(self.config(**{key: value}))
+
+    def test_values_the_app_needs_are_required(self):
+        for key in ("WIDYU_ENCRYPTION_AES_KEY", "OAUTH_KAKAO_APP_ID", "OAUTH_KAKAO_ADMIN_KEY",
+                    "OAUTH_NAVER_CLIENT_ID", "OAUTH_NAVER_CLIENT_SECRET", "OAUTH_APPLE_IOS_CLIENT_ID",
+                    "OAUTH_APPLE_ANDROID_CLIENT_ID", "OAUTH_APPLE_TEAM_ID", "OAUTH_APPLE_KEY_ID",
+                    "OAUTH_APPLE_PRIVATE_KEY", "OAUTH_APPLE_REDIRECT_URI", "OAUTH_ANDROID_PACKAGE",
+                    "OAUTH_ANDROID_SCHEME_APPLE", "NGINX_HTTP_PORT", "NGINX_HTTPS_PORT"):
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ValueError, key):
+                    validator.validate(self.config(**{key: ""}))
+
+    def test_values_the_app_does_not_read_are_optional(self):
+        validator.validate(self.config(OAUTH_KAKAO_CLIENT_ID="", OAUTH_KAKAO_REDIRECT_URI="",
+                                       OAUTH_NAVER_REDIRECT_URI="", SWAGGER_URL="", SWAGGER_VERSION=""))
+
+    def test_encryption_key_is_accepted_only_when_the_app_accepts_it(self):
+        key = base64.b64encode(b"k" * 32).decode()
+        for accepted in (key, key.rstrip("=")):
+            with self.subTest(length=len(accepted)):
+                validator.validate(self.config(WIDYU_ENCRYPTION_AES_KEY=accepted))
+        for rejected in (key + "=", key + "==", key + "\n", "_" + key[1:], key[:20] + "=" + key[21:]):
+            with self.subTest(length=len(rejected)):
+                self.assert_rejected_without_value("WIDYU_ENCRYPTION_AES_KEY", rejected)
+
+    def assert_rejected_without_value(self, key, value):
+        with self.assertRaisesRegex(ValueError, key) as raised:
+            validator.validate(self.config(**{key: value}))
+        self.assertNotIn(value, str(raised.exception))
+
+    def test_malformed_secrets_are_rejected_without_printing_them(self):
+        for key, value in (
+                ("WIDYU_ENCRYPTION_AES_KEY", "leak-check-not-base64!"),
+                ("WIDYU_ENCRYPTION_AES_KEY", base64.b64encode(b"k" * 31).decode()),
+                ("WIDYU_ENCRYPTION_AES_KEY", base64.b64encode(b"k" * 33).decode()),
+                ("JWT_ACCESS_TOKEN_SECRET", "s" * 31), ("JWT_REFRESH_TOKEN_SECRET", "s" * 31),
+                # Compose 출력에서는 $가 $$로 늘어나 32바이트로 보인다.
+                ("JWT_TEMPORARY_TOKEN_SECRET", "s" * 30 + "$"),
+                ("JWT_ACCESS_TOKEN_SECRET", "r" * 32), ("JWT_REFRESH_TOKEN_SECRET", "t" * 32),
+                ("JWT_TEMPORARY_TOKEN_SECRET", "a" * 32), ("OAUTH_KAKAO_APP_ID", "leak-check")):
+            with self.subTest(key=key, length=len(value)):
+                self.assert_rejected_without_value(key, value)
+
+    def test_verification_code_length_must_match_the_app(self):
+        for value in ("5", "7"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "COOLSMS_VERIFICATION_CODE_LENGTH must be 6"):
+                    validator.validate(self.config(COOLSMS_VERIFICATION_CODE_LENGTH=value))
+
+    def test_jwt_expirations_in_the_wrong_unit_are_rejected(self):
+        access, refresh, temporary = (f"JWT_{name}_TOKEN_EXPIRATION_TIME" for name in ("ACCESS", "REFRESH", "TEMPORARY"))
+        for key, value in ((access, "86401"), (access, "3600000"), (refresh, "31536001"),
+                           (refresh, "1209600000"), (temporary, "1800"), (temporary, "59999")):
+            with self.subTest(key=key, value=value):
+                self.assert_rejected_without_value(key, value)
+        # 경계값과 운영에 넣기로 한 값
+        for values in (("86400", "31536000", "60000"), ("3600", "7776000", "1800000")):
+            with self.subTest(values=values):
+                validator.validate(self.config(**dict(zip((access, refresh, temporary), values))))
+
+    def test_tuning_values_are_forwarded_only_when_set(self):
+        environment = self.config()["services"]["widyu-api"]["environment"]
+        for key in validator.TUNING:
+            self.assertIsNone(environment.get(key), key)
+        values = {key: str(index) for index, key in enumerate(validator.TUNING, 1)}
+        config = self.config(**values)
+        self.assertEqual(values, {key: config["services"]["widyu-api"]["environment"][key] for key in values})
+        validator.validate(config)
+        for key in validator.TUNING:
+            for value in ("0", "", "many"):
+                with self.subTest(key=key, value=value):
+                    with self.assertRaisesRegex(ValueError, key):
+                        validator.validate(self.config(**{key: value}))
+
+    def test_tuning_names_exist_in_application_settings(self):
+        resources = ROOT / "backend/widyu-api/src/main/resources"
+        settings = (resources / "application.yml").read_text() + (resources / "application-datasource.yml").read_text()
+        for key in validator.TUNING:
+            self.assertIn("${" + key + ":", settings)
+
+    def test_stage0_state_volume_belongs_to_the_production_project(self):
+        self.assertNotIn("widyu-stage0", self.config()["services"])
+        config = self.config("--profile", "stage0", STAGE0_IMAGE="example/stage0:tag")
+        mount = config["services"]["widyu-stage0"]["volumes"][0]
+        self.assertEqual((mount["type"], mount["source"], mount["target"]), ("volume", "stage0_data", "/data"))
+        self.assertEqual(config["volumes"]["stage0_data"]["name"], "widyu-prod_stage0_data")
 
     def test_production_proxy_drops_client_forwarded_headers(self):
         template = (ROOT / "nginx/prod/templates/default.conf.template").read_text()

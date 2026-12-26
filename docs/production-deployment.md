@@ -4,10 +4,12 @@ Amazon Linux 2023 ARM64 / t4g.medium에서 API 한 개를 교체한다. 블루�
 
 ## 최초 준비
 
+EC2, RDS, S3, 보안 그룹, IAM과 아래 1번의 설치는 [CloudFormation 템플릿](../infra/aws/production.yml)으로 만든다. 입력값과 절차는 [LLD-0231](lld/LLD-0231-prod-infra-cloudformation.md)을 따른다. 템플릿은 실증 자료를 지우지 않도록 7번의 albums/staging/ 만료 규칙을 넣지 않는다.
+
 1. EC2에 Docker Engine, Docker Compose v2.24.4 이상(`!override`, `up --wait`, `--wait-timeout` 지원), Python 3, curl, tar, util-linux(flock)를 설치한다. ec2-user가 Docker를 실행할 수 있도록 준비한다.
 2. 운영 DNS를 EC2에 연결한다. 아래 접속·보안 그룹 기준으로 80/443을 공개하고 관리 접속과 배포 접속을 분리한다. RDS는 운영 EC2 보안 그룹에서만 접근하도록 구성한다.
-3. Bitwarden Secrets Manager의 운영 프로젝트에 운영 값을 넣는다. 항목 이름은 환경변수 이름, 항목 값은 따옴표를 붙이지 않은 원래 값이다. 배포가 이 값으로 /home/ec2-user/.env 전체를 새로 쓰므로 서버에서 파일을 직접 고치지 않는다. 프로젝트에 없는 항목은 서버 파일에서도 사라지므로 비밀이 아닌 설정값(4번, 5번 항목 포함)도 모두 넣는다. PROD_DOMAIN, DOCKER_IMAGE_NAME, IMAGE_TAG는 워크플로가 넘기므로 넣지 않는다. 공통 docker-compose.yml의 환경변수를 기준으로 RDS_ENDPOINT, RDS_PORT, RDS_USERNAME, RDS_PASSWORD, DB_NAME, REDIS_PASSWORD를 지정한다. JWT 변수는 JWT_ACCESS_TOKEN_SECRET, JWT_REFRESH_TOKEN_SECRET, JWT_TEMPORARY_TOKEN_SECRET과 각 EXPIRATION_TIME 이름을 사용한다. FCM outbox 배포 시 기존 `FCM_DELIVERY_MAX_RETRIES`, `FCM_DELIVERY_NORMAL_TTL`, `FCM_DELIVERY_EMERGENCY_TTL` 값이 승인 기본값(5, 86400s, 300s)과 일치하는지 확인한다. 파일을 source하거나 내용을 로그에 출력하지 않는다.
-4. NGINX_HTTP_PORT=80, NGINX_HTTPS_PORT=443, SPRING_PROFILES_ACTIVE=prod, REDIS_HOST=redis, REDIS_PORT=6379를 설정한다. MYSQL_SSL_MODE 기본값은 REQUIRED로, 암호화되지 않은 DB 연결을 거부하지만 인증서는 확인하지 않는다(#1156). 인증서까지 확인하려면 RDS CA를 JVM 신뢰 저장소에 등록하고 MYSQL_SSL_MODE=VERIFY_IDENTITY를 설정한다. Redis가 TLS 종단을 제공하는 구성에서만 REDIS_SSL_ENABLED=true를 설정한다. FFMPEG_PATH와 FFPROBE_PATH는 컨테이너의 /usr/bin/ffmpeg, /usr/bin/ffprobe를 사용한다.
+3. Bitwarden Secrets Manager의 운영 프로젝트에 운영 값을 넣는다. 항목 이름은 환경변수 이름, 항목 값은 따옴표를 붙이지 않은 원래 값이다. 배포가 이 값으로 /home/ec2-user/.env 전체를 새로 쓰므로 서버에서 파일을 직접 고치지 않는다. 프로젝트에 없는 항목은 서버 파일에서도 사라지므로 비밀이 아닌 설정값(4번, 5번 항목 포함)도 모두 넣는다. PROD_DOMAIN, DOCKER_IMAGE_NAME, IMAGE_TAG는 워크플로가 넘기므로 넣지 않는다. 공통 docker-compose.yml의 환경변수를 기준으로 RDS_ENDPOINT, RDS_PORT, RDS_USERNAME, RDS_PASSWORD, DB_NAME, REDIS_PASSWORD를 지정한다. JWT 변수는 JWT_ACCESS_TOKEN_SECRET, JWT_REFRESH_TOKEN_SECRET, JWT_TEMPORARY_TOKEN_SECRET과 각 EXPIRATION_TIME 이름을 사용한다. 세 비밀값은 각각 32바이트 이상이고 서로 달라야 한다. **만료 시간은 액세스와 리프레시가 초, 임시 토큰만 밀리초다.** 예를 들어 1시간, 90일, 30분은 3600, 7776000, 1800000이다. WIDYU_ENCRYPTION_AES_KEY는 `openssl rand -base64 32`로 만들며, 잃으면 암호화된 칸을 복호화할 수 없다. 쓰지 않는 선택 항목은 빈 값으로 넣지 말고 항목을 만들지 않는다. FCM outbox 배포 시 기존 `FCM_DELIVERY_MAX_RETRIES`, `FCM_DELIVERY_NORMAL_TTL`, `FCM_DELIVERY_EMERGENCY_TTL` 값이 승인 기본값(5, 86400s, 300s)과 일치하는지 확인한다. 파일을 source하거나 내용을 로그에 출력하지 않는다.
+4. DB 연결 수와 WebSocket 스레드 수는 DB_POOL_MAX_SIZE, WS_HEART_THREADS, WS_LOCATION_THREADS, WS_SENSOR_THREADS, WS_OUTBOUND_THREADS로 바꿀 수 있다. 처음에는 넣지 않고 기본값(10, 8, 8, 8, 4)으로 시작한다. 근거와 필수 값 목록은 [LLD-0227](lld/LLD-0227-prod-env-from-bitwarden.md) 12절에 있다. NGINX_HTTP_PORT=80, NGINX_HTTPS_PORT=443, SPRING_PROFILES_ACTIVE=prod, REDIS_HOST=redis, REDIS_PORT=6379를 설정한다. MYSQL_SSL_MODE 기본값은 REQUIRED로, 암호화되지 않은 DB 연결을 거부하지만 인증서는 확인하지 않는다(#1156). 인증서까지 확인하려면 RDS CA를 JVM 신뢰 저장소에 등록하고 MYSQL_SSL_MODE=VERIFY_IDENTITY를 설정한다. Redis가 TLS 종단을 제공하는 구성에서만 REDIS_SSL_ENABLED=true를 설정한다. FFMPEG_PATH와 FFPROBE_PATH는 컨테이너의 /usr/bin/ffmpeg, /usr/bin/ffprobe를 사용한다.
 5. Firebase 파일은 Bitwarden에서 받지 않으므로 서버에 직접 둔다. FIREBASE_CREDENTIALS_FILE은 그 파일의 절대 경로로 지정하고 파일이 컨테이너 spring 사용자에게 읽히는지 확인한다. `docker-compose.yml`의 기본 FCM 발송 주소는 `widu-87c96` 프로젝트다(앱 코드 기본값은 `widyu-d384f`). 키가 다른 Firebase 프로젝트 것이면 `FIREBASE_MESSAGING_URL=https://fcm.googleapis.com/v1/projects/<키의 project_id>/messages:send`도 함께 지정한다. 둘의 프로젝트가 다르면 FCM이 403 `PERMISSION_DENIED`로 거부한다. OAuth redirect, S3, 결제, SMS, 관리자 계정은 운영 값을 사용한다. private Docker Hub 이미지는 서버에서도 읽기 전용 자격증명으로 docker login을 준비한다.
 6. RDS 스냅샷과 복구 절차를 확보한다. 스키마는 앱이 기동하면서 Flyway로 만든다. 빈 DB에는 `backend/widyu-api/src/main/resources/db/migration`의 `V1__baseline.sql`(2026-11-14 개발 서버 기준 스키마)부터 순서대로 적용되고, 그 뒤 `ddl-auto: validate`가 엔티티와 대조한다. 앱 DB 계정에 테이블 생성, 변경 권한이 있어야 한다. 이력 테이블(`flyway_schema_history`) 없이 이미 테이블이 있는 DB는 prod에서 기동을 멈추므로, 운영 DB는 빈 DB로 시작한다. 스키마 변경은 버전 파일로만 하며 `scripts/mysql/*.sql`을 운영에 손으로 적용하지 않는다(LLD-0154).
 7. S3 직접 업로드용 CORS와 ETag 노출, 미완료 multipart 1일 후 중단, albums/staging/ 7일 만료 규칙을 확인한다.
@@ -38,18 +40,43 @@ Amazon Linux 2023 ARM64 / t4g.medium에서 API 한 개를 교체한다. 블루�
 
 사전 조건은 [AWS Session Manager 설정](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-prerequisites.html)을 따른다. 기본 세션 사용자는 ec2-user가 아닌 ssm-user일 수 있다. 이 문서의 배포·파일 준비 명령은 권한을 확인한 뒤 `sudo -iu ec2-user`로 전환해 실행한다.
 
-### GitHub Actions 배포 접속 — 현재 추가 설정 필요
+### GitHub Actions 배포 접속
 
-현재 [deploy-prod.yml](../.github/workflows/deploy-prod.yml)은 ubuntu-latest 러너에서 공개 호스트로 ssh/scp를 직접 실행한다. Session Manager 연동이나 보안 그룹 자동 변경은 구현돼 있지 않다. 내 PC IP만 허용하거나 22번을 전부 닫으면 이 워크플로의 업로드·배포는 실패한다.
+22번은 평소 닫혀 있고, [deploy-prod.yml](../.github/workflows/deploy-prod.yml)이 배포하는 동안만 그 실행의 러너 IP 하나에 연다. 설계는 [LLD-0233](lld/LLD-0233-deploy-ssh-runner-ip.md)에 있다. 실제 AWS와 실제 배포로는 아직 확인하지 않았다.
 
-표준 GitHub-hosted 러너의 IP는 고정된 배포 소스로 취급할 수 없다. GitHub 전체 IP 대역을 SSH 허용 목록에 넣는 것도 권장하지 않는다. [GitHub 러너 네트워크 안내](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+1. 이미지 게시와 환경 값 받기가 끝나면 GitHub OIDC로 배포 역할을 받는다. 이 역할은 22번을 허용할 IP 목록(관리형 접두사 목록) 하나만 바꿀 수 있다.
+2. 목록에 남은 항목을 지우고 러너의 공인 IPv4를 `/32`로 넣는다. AWS가 적용을 끝낸 뒤 ssh를 시작한다.
+3. 배포가 성공, 실패, 취소 중 무엇으로 끝나도 목록을 비운다. 비우지 못하면 실행이 실패로 표시된다.
 
-자동 배포 전 다음 중 한 경로를 선택해 구현·접속 검증해야 한다. 이 문서 수정만으로 적용되지는 않는다.
+처음 켤 때는 다음 순서로 한다.
 
-- 권장 전환안: GitHub OIDC로 제한된 AWS 역할을 받아 SSM을 통해 배포한다. 대상 인스턴스·저장소·production 환경으로 권한을 제한하고, 릴리스 파일 전송과 실행 결과 확인까지 워크플로를 변경한다. 전환 완료 후 배포용 22번 인바운드도 제거할 수 있다.
-- SSH 유지안: 고정 송신 IP를 가진 별도 배포 러너를 준비하고 runs-on과 접속 경로를 수정한다. 해당 IP /32 또는 전용 고정 범위만 22번에 허용한다. 운영 앱 EC2를 빌드 러너로 겸용하지 않는다.
+1. IAM 콘솔의 자격 증명 공급자에 `token.actions.githubusercontent.com`이 이미 있는지 본다. 있으면 스택 갱신이 실패하므로 먼저 정리한다.
+2. CloudFormation에서 `widyu-prod` 스택을 기존 템플릿으로 갱신하면서 `EnableDeploySsh`만 `true`로 바꾼다. 변경 세트에 추가 4개(IP 목록, 22번 규칙, OIDC 공급자, 배포 역할)만 있고 서버, DB, 버킷의 교체가 없는지 확인한 뒤 실행한다.
+3. GitHub의 production Environment에 변수(Variables)를 넣는다. 모두 비밀값이 아니며, 저장소가 공개라 실행 로그에 보일 수 있다.
 
-배포 경로 전환 전에는 SSH 키가 존재한다는 이유만으로 자동 배포 준비가 완료됐다고 판단하지 않는다. 서버의 SSM 관리 접속 성공과 Actions의 배포 접속 성공을 각각 확인한다.
+   | 변수 | 값 |
+   | --- | --- |
+   | `PROD_DEPLOY_ROLE_ARN` | 스택 출력 `DeployRoleArn` |
+   | `PROD_DEPLOY_SSH_PREFIX_LIST_ID` | 스택 출력 `DeploySshPrefixListId` |
+   | `PROD_AWS_REGION` | 스택의 리전 `ap-northeast-2` |
+
+4. 서버 호스트 키를 등록한다. Session Manager로 서버에 들어가 아래를 실행하고, 출력 전체를 production Environment의 비밀값 `PROD_SSH_KNOWN_HOSTS`에 넣는다. `HOST`는 `PROD_EC2_HOST`에 넣은 값과 글자까지 같아야 한다. 인터넷 너머에서 `ssh-keyscan`으로 받은 키는 서버가 맞는지 확인할 수 없으므로 쓰지 않는다.
+
+   ```bash
+   HOST=PROD_EC2_HOST와_같은_값
+   awk -v host="$HOST" '{print host, $1, $2}' /etc/ssh/ssh_host_*_key.pub
+   ```
+
+5. production Environment의 배포 허용 브랜치를 확인한다. 배포 역할은 이 Environment에서 온 실행을 모두 받아들인다.
+6. 첫 배포가 끝나면 VPC 콘솔의 관리형 접두사 목록에서 `widyu-prod-deploy-ssh`가 비어 있는지 확인한다.
+
+끌 때는 진행 중인 배포가 없는지 확인하고 `EnableDeploySsh`를 `false`로 갱신한다. 목록, 22번 규칙, OIDC 공급자, 역할이 함께 없어진다. 이후 배포는 SSH 접속 열기 단계에서 실패한다. 다시 켜면 목록 ID가 바뀌므로 변수도 다시 넣는다.
+
+남는 위험은 다음과 같다.
+
+- 배포하는 동안 러너 IP 하나에 22번이 열린다. GitHub 러너 IP는 다른 저장소의 작업과 공유될 수 있어, 이때 서버를 지키는 인증은 SSH 키뿐이다.
+- 러너가 중간에 죽거나 닫기가 실패하면 IP가 남는다. 다음 배포가 시작할 때 지우지만 그때까지는 열려 있다. SSH 접속 닫기 단계가 실패했거나 끝나지 않았으면 위 6번 화면에서 항목을 직접 지운다. 취소된 실행은 Discord 알림이 가지 않으므로 실행 화면에서 확인한다.
+- 비상용 관리자 IP를 이 목록에 넣지 않는다. 다음 배포가 지운다. 위 표의 비상 SSH 규칙을 따로 쓴다.
 
 ## 인증서 최초 발급
 
@@ -90,7 +117,7 @@ PROD_BWS_ACCESS_TOKEN은 저장소 비밀값이 아니라 production Environment
 
 SSH 호스트 키는 별도 신뢰 경로로 확인해 등록한다. 사용자와 경로는 ec2-user, /home/ec2-user/widyu/releases로 고정한다.
 
-Actions의 Deploy production에서 배포 ref를 선택해 실행한다. 릴리스 Java 전체 정적 검사 → 테스트 → admin 빌드 → ARM 이미지 게시 → Bitwarden에서 환경 값 받기 → 릴리스와 새 환경 파일 업로드 → 환경 값, 인증서, Nginx 설정 사전 검증 → 서버 환경 파일 교체 → API 교체/health 대기 → Nginx 교체/HTTPS health 확인 → 모니터링 기동/준비 확인 순서다. 모니터링 준비 실패는 배포를 실패로 표시하지만, 이 시점에는 API와 Nginx가 이미 정상화되어 수동 복원을 막지 않는다. workflow는 기본 브랜치에 반영돼야 수동 실행 목록에 표시된다.
+Actions의 Deploy production에서 배포 ref를 선택해 실행한다. 릴리스 Java 전체 정적 검사 → 테스트 → admin 빌드 → ARM 이미지 게시 → Bitwarden에서 환경 값 받기 → 릴리스와 새 환경 파일 업로드 → 환경 값, 인증서, Nginx 설정 사전 검증 → 서버 환경 파일 교체 → (STAGE0_IMAGE가 있으면) ver3 판정 서버 기동 → API 교체/health 대기 → Nginx 교체/HTTPS health 확인 → 모니터링 기동/준비 확인 순서다. 모니터링 준비 실패는 배포를 실패로 표시하지만, 이 시점에는 API와 Nginx가 이미 정상화되어 수동 복원을 막지 않는다. workflow는 기본 브랜치에 반영돼야 수동 실행 목록에 표시된다.
 
 정적 검사는 `bash scripts/docker/validate-release.sh`로 두 backend 모듈의 추적 중인 main Java 소스 전체를 검사한다. 깨끗한 체크아웃에서도 실행되며 기존 코드의 규칙 위반도 배포를 차단한다.
 
@@ -100,7 +127,7 @@ Actions의 Deploy production에서 배포 ref를 선택해 실행한다. 릴리�
 
 ## 운영 모니터링
 
-Prometheus·Grafana·Loki와 기존 수집기 Node Exporter·Promtail을 기본 기동한다. 릴리스에 monitoring 설정을 포함하고 Prometheus/Grafana/Loki 데이터 볼륨은 배포 간 유지한다. 운영 환경 파일에 기본값 admin이 아닌 강한 GRAFANA_ADMIN_PASSWORD를 설정한다. 기존 Grafana 볼륨이 있으면 환경변수 변경만으로 기존 계정 비밀번호가 변경되지는 않으므로 Grafana에서 별도로 변경한다. Nginx는 stdout/stderr로 기록하고 Docker의 20 MiB×5 로그 회전을 적용한다. Loki는 compactor로 30일 보존 후 삭제한다. 이 보존 기간은 단일 t4g.medium의 초기 용량 가정이며, 실제 디스크 사용량을 측정해 조정한다. Prometheus에 디스크 사용량은 수집되지만 이 저장소에는 알림 수신처가 없으므로 디스크 임계치 통지는 별도 Alertmanager/수신처 구성 전까지 구현되지 않는다.
+Prometheus·Grafana·Loki와 기존 수집기 Node Exporter·Promtail을 기본 기동한다. 릴리스에 monitoring 설정을 포함하고 Prometheus/Grafana/Loki 데이터 볼륨은 배포 간 유지한다. 메모리 상한은 Grafana 512MB, Loki와 Prometheus 각각 384MB다. 상한에 닿으면 해당 컨테이너만 재시작된다. 운영 환경 파일에 기본값 admin이 아닌 강한 GRAFANA_ADMIN_PASSWORD를 설정한다. 기존 Grafana 볼륨이 있으면 환경변수 변경만으로 기존 계정 비밀번호가 변경되지는 않으므로 Grafana에서 별도로 변경한다. Nginx는 stdout/stderr로 기록하고 Docker의 20 MiB×5 로그 회전을 적용한다. Loki는 compactor로 30일 보존 후 삭제한다. 이 보존 기간은 단일 t4g.medium의 초기 용량 가정이며, 실제 디스크 사용량을 측정해 조정한다. Prometheus에 디스크 사용량은 수집되지만 이 저장소에는 알림 수신처가 없으므로 디스크 임계치 통지는 별도 Alertmanager/수신처 구성 전까지 구현되지 않는다.
 
 API의 health·prometheus만 내부에 노출한다. Nginx는 health 외 actuator를 차단하며 3000/9090/3100/9100은 호스트 loopback에만 바인딩한다. Grafana는 내 PC에서 SSM 포트 포워딩을 실행한 뒤 http://localhost:3000에서 접근한다. 아래 인스턴스 ID와 리전을 실제 값으로 바꾸고 세션을 유지한다. 로컬 3000번이 사용 중이면 localPortNumber만 변경한다.
 
@@ -121,6 +148,26 @@ aws ssm start-session \
 운영 컨테이너는 고정된 대역 `10.203.0.0/24`를 쓴다. API는 이 대역에서 온 요청만 Nginx가 보낸 것으로 믿고 이용자 IP를 읽는다. Compose가 같은 값을 `AUTH_PROXY_TRUSTEDCIDRS`로 넣으므로 환경 파일이나 Bitwarden에 이 항목을 두지 않는다. 있어도 쓰지 않는다. 운영 VPC 대역은 이 값과 겹치지 않아야 한다. 겹치면 컨테이너가 RDS에 접속하지 못한다.
 
 보안 헤더는 Nginx가 붙인다. HSTS는 하루(`max-age=86400`)로 시작한다. 인증서 자동 갱신이 실제로 한 번 성공한 뒤 `nginx/prod/templates/default.conf.template`에서 1년(`31536000`)으로 올린다. 이유는 [LLD-0235](lld/LLD-0235-prod-nginx-and-network.md)에 있다.
+
+## 새 심박 판정 서버(ver3) 켜고 끄기
+
+운영의 심박 판정은 ver2(`widyu-ai`)가 한다. ver3(`widyu-stage0`)는 판정에 쓰지 않고 자료만 받아 쌓는다. 동작은 [LLD-0227](lld/LLD-0227-prod-env-from-bitwarden.md) 13절에 있다.
+
+켜기:
+
+1. Bitwarden 운영 프로젝트에 `STAGE0_IMAGE`(판 태그까지 적은 이미지)와 `AI_STAGE0_URL=http://widyu-stage0:5000`을 함께 넣는다. 주소만 넣으면 사전 검사가 배포를 거절한다. `COMPOSE_PROFILES`는 넣지 않는다.
+2. 배포한다. ver3가 뜨지 않아도 API 배포는 성공으로 끝나므로, 배포 로그에 `widyu-stage0 did not become healthy`가 없는지와 서버의 `docker ps`에서 `widyu-stage0`가 healthy인지 확인한다.
+
+끄기:
+
+1. Bitwarden에서 `STAGE0_IMAGE`와 `AI_STAGE0_URL`을 함께 지우고 배포한다. API가 전송을 멈춘다.
+2. 배포는 이미 떠 있는 ver3 컨테이너를 내리지 않는다. 서버에서 아래를 실행한다. 30초는 판정 상태를 저장하고 끝날 시간이다.
+
+```bash
+docker stop -t 30 widyu-stage0 && docker rm widyu-stage0
+```
+
+판정 상태는 `widyu-prod_stage0_data` 볼륨에 남아 다시 켜면 이어진다. 주소를 지운 동안에는 탈퇴 회원의 자료 삭제 요청도 ver3로 가지 않으므로([LLD-0225](lld/LLD-0225-withdrawn-member-ai-forget.md)), 끈 채로 둘 때는 볼륨에 남은 탈퇴 회원 자료를 따로 처리한다. 전송만 급히 멈추려면 `AI_STAGE0_URL`만 지우고 배포한다.
 
 ## 장애 확인과 수동 복원
 

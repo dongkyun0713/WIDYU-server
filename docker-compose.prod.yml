@@ -30,6 +30,13 @@ services:
       FCM_DELIVERY_NORMAL_TTL: ${FCM_DELIVERY_NORMAL_TTL:-86400s}
       FCM_DELIVERY_EMERGENCY_TTL: ${FCM_DELIVERY_EMERGENCY_TTL:-300s}
 
+      # 서버 사양에 맞추는 조정값(LLD-0227 12절). 환경 파일에 값이 있을 때만 넘기고, 없으면 application*.yml 기본값을 쓴다.
+      DB_POOL_MAX_SIZE:
+      WS_HEART_THREADS:
+      WS_LOCATION_THREADS:
+      WS_SENSOR_THREADS:
+      WS_OUTBOUND_THREADS:
+
       # Database (RDS)
       MYSQL_HOST: ${RDS_ENDPOINT:?RDS_ENDPOINT is required}
       MYSQL_PORT: ${RDS_PORT:-3306}
@@ -105,14 +112,18 @@ services:
 
   node-exporter:
     container_name: widyu-node-exporter-prod
+  # 모니터링 메모리 상한(LLD-0227 12절). 하나가 커져도 4GB 서버의 API 메모리를 빼앗지 않게 한다.
   prometheus:
     container_name: widyu-prometheus-prod
+    mem_limit: 384m
   grafana:
     container_name: widyu-grafana-prod
+    mem_limit: 512m
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
   loki:
     container_name: widyu-loki-prod
+    mem_limit: 384m
     volumes:
       !override
       - ./monitoring/loki/loki-config.prod.yml:/etc/loki/local-config.yaml:ro

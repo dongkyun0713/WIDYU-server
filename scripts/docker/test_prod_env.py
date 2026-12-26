@@ -1,4 +1,5 @@
 """LLD-0227: 가짜 bws로 받은 값이 실제 Compose 검증을 거쳐 서버 환경 파일을 바꾸는지 확인한다."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -27,7 +28,10 @@ def production_values(**overrides):
     values.update(NGINX_HTTP_PORT="80", NGINX_HTTPS_PORT="443", RDS_PORT="3306", REDIS_PORT="6379",
                   MYSQL_PORT="3306", FIREBASE_CREDENTIALS_FILE="/dev/null",
                   JWT_ACCESS_TOKEN_EXPIRATION_TIME="3600", JWT_REFRESH_TOKEN_EXPIRATION_TIME="1209600",
-                  JWT_TEMPORARY_TOKEN_EXPIRATION_TIME="1800", COOLSMS_VERIFICATION_CODE_LENGTH="6",
+                  JWT_TEMPORARY_TOKEN_EXPIRATION_TIME="1800000",
+                  JWT_ACCESS_TOKEN_SECRET="a" * 32, JWT_REFRESH_TOKEN_SECRET="r" * 32,
+                  JWT_TEMPORARY_TOKEN_SECRET="t" * 32, OAUTH_KAKAO_APP_ID="123456",
+                  WIDYU_ENCRYPTION_AES_KEY=base64.b64encode(b"k" * 32).decode(), COOLSMS_VERIFICATION_CODE_LENGTH="6",
                   COOLSMS_VERIFICATION_CODE_TTL="300", AUTH_PROXY_TRUSTEDCIDRS="192.0.2.10/32",
                   AUTH_LIMITS_SMSGLOBALDAY="1000")
     values.update(overrides)
@@ -169,7 +173,8 @@ class ProductionEnvironmentTest(unittest.TestCase):
 
     def test_missing_required_value_keeps_existing_file(self):
         self.env_file.write_bytes(OLD)
-        for key in ("RDS_PASSWORD", "PAYMENT_SECRET_KEY"):  # Compose가 막는 항목, validate-prod.py가 막는 항목
+        # 첫 항목은 Compose가, 나머지는 validate-prod.py가 막는다.
+        for key in ("RDS_PASSWORD", "PAYMENT_SECRET_KEY", "WIDYU_ENCRYPTION_AES_KEY", "OAUTH_KAKAO_APP_ID"):
             with self.subTest(key):
                 values = production_values()
                 del values[key]
@@ -180,9 +185,47 @@ class ProductionEnvironmentTest(unittest.TestCase):
 
     def test_validation_failure_keeps_existing_file(self):
         self.env_file.write_bytes(OLD)
-        for overrides in ({"GRAFANA_ADMIN_PASSWORD": "admin"}, {"RDS_PORT": "65536"}):
+        for overrides in ({"GRAFANA_ADMIN_PASSWORD": "admin"}, {"RDS_PORT": "65536"},
+                          {"JWT_TEMPORARY_TOKEN_EXPIRATION_TIME": "1800"}, {"JWT_ACCESS_TOKEN_SECRET": "short"}):
             with self.subTest(overrides):
                 self.assert_existing_file_kept(self.fetch_and_deploy(production_values(**overrides)))
+
+    def started_services(self):
+        """기동 명령 줄 끝의 서비스 이름. 앞선 배포의 기록은 지운다."""
+        started = [line.split("--no-deps ")[-1] for line in self.log.read_text().splitlines() if " up " in line]
+        self.log.write_text("")
+        return started
+
+    def test_stage0_starts_before_api_only_with_image(self):
+        for image in ("example/stage0:tag", "", None):
+            with self.subTest(image=image):
+                values = production_values(STAGE0_IMAGE=image, AI_STAGE0_URL="")
+                if image is None:
+                    del values["STAGE0_IMAGE"]
+                result = self.fetch_and_deploy(values)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                expected = ["redis widyu-ai", "widyu-stage0", "widyu-api"] if image else ["redis widyu-ai", "widyu-api"]
+                self.assertEqual(self.started_services()[:len(expected)], expected)
+                self.assertNotIn("widyu-stage0", result.stderr)
+
+    def test_stage0_failure_does_not_stop_api_deployment(self):
+        result = self.fetch_and_deploy(production_values(AI_STAGE0_URL="http://widyu-stage0:5000"),
+                                       fail_on="--no-deps widyu-stage0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.started_services()[:3], ["redis widyu-ai", "widyu-stage0", "widyu-api"])
+        self.assertIn("widyu-stage0 did not become healthy", result.stderr)
+        self.assertIn("Production deployment succeeded", result.stdout)
+
+    def test_stage0_url_without_image_keeps_existing_file(self):
+        self.env_file.write_bytes(OLD)
+        for image in ("", None):
+            with self.subTest(image=image):
+                values = production_values(STAGE0_IMAGE=image, AI_STAGE0_URL="http://widyu-stage0:5000")
+                if image is None:
+                    del values["STAGE0_IMAGE"]
+                result = self.fetch_and_deploy(values)
+                self.assert_existing_file_kept(result)
+                self.assertIn("AI_STAGE0_URL requires STAGE0_IMAGE", result.stderr)
 
     def test_precheck_failure_keeps_existing_file(self):
         self.env_file.write_bytes(OLD)

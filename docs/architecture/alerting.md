@@ -204,7 +204,7 @@ flowchart TD
 | --- | --- | --- |
 | `deploy-dev.yml` (develop push) | 성공·실패. 새 push로 취소된 배포는 보내지 않는다 | 이미지 빌드 / 서버 배포 |
 | `deploy-dev.yml` (매일 인증서 갱신) | 실패만 | — |
-| `deploy-prod.yml` (수동 실행) | 성공·실패 | 테스트·빌드 / 이미지 빌드 / 서버 배포 |
+| `deploy-prod.yml` (수동 실행) | 성공·실패 | 테스트·빌드 / 이미지 빌드 / 환경 값 받기 / SSH 접속 열기 / 서버 배포 / SSH 접속 닫기 |
 
 `notify-discord-deploy.sh`는 커밋 제목, 짧은 SHA, 실행자, 소요 시간, 실행 링크를 보낸다. 알림이 실패해도 항상 0으로 끝나고 단계에 `continue-on-error`가 있어서, 배포 결과는 바뀌지 않는다. 배포 알림 webhook(`DISCORD_DEPLOY_WEBHOOK_URL`)은 에러 알림 webhook과 다른 것을 쓴다. 에러 알림 webhook은 GitHub에 두지 않는다.
 
