@@ -63,6 +63,10 @@ def validate(config):
     password = config["services"]["grafana"]["environment"].get("GF_SECURITY_ADMIN_PASSWORD", "")
     if not password.strip() or password.strip() == "admin":
         raise ValueError("GRAFANA_ADMIN_PASSWORD must be nonempty and not the default")
+    # 주소가 틀리면 알림이 오류 없이 사라진다. 값은 비밀이라 출력하지 않는다(LLD-0234).
+    webhook = config["services"]["grafana"]["environment"].get("DISCORD_WEBHOOK_URL") or ""
+    if not re.fullmatch(r"https://(?:discord|discordapp)\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+", webhook):
+        raise ValueError("DISCORD_WEBHOOK_URL must be a Discord webhook URL")
 
 
 if __name__ == "__main__":

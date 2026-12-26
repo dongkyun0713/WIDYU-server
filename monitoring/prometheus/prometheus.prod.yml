@@ -1,0 +1,18 @@
+# 운영 수집 설정(LLD-0234). 개발보다 간격이 길고(5초 → 15초), 로그 수집기가 멈춘 것을 알 수 있게 loki와 promtail도 본다.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: widyu-api
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['widyu-api:8080']
+  - job_name: node-exporter
+    static_configs:
+      - targets: ['node-exporter:9100']
+  - job_name: loki
+    static_configs:
+      - targets: ['loki:3100']
+  - job_name: promtail
+    static_configs:
+      - targets: ['promtail:9080']
