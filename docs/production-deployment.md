@@ -116,6 +116,12 @@ aws ssm start-session \
 
 배포는 API 메트릭과 [Prometheus 준비 상태](https://prometheus.io/docs/prometheus/latest/management_api/), [Loki 준비 상태](https://grafana.com/docs/loki/latest/reference/loki-http-api/), Grafana /api/health가 응답해야 성공한다. 이는 수집 완료 검증을 대체하지 않는다. 실서버에서 Prometheus의 widyu-api/node-exporter 타깃이 UP인지, Grafana Explore에서 Prometheus 조회와 새 Loki 로그 조회가 되는지 확인한다. API와 같은 EC2를 사용하므로 메모리·디스크 증가량도 함께 확인한다.
 
+## Nginx와 Docker 네트워크
+
+운영 컨테이너는 고정된 대역 `10.203.0.0/24`를 쓴다. API는 이 대역에서 온 요청만 Nginx가 보낸 것으로 믿고 이용자 IP를 읽는다. Compose가 같은 값을 `AUTH_PROXY_TRUSTEDCIDRS`로 넣으므로 환경 파일이나 Bitwarden에 이 항목을 두지 않는다. 있어도 쓰지 않는다. 운영 VPC 대역은 이 값과 겹치지 않아야 한다. 겹치면 컨테이너가 RDS에 접속하지 못한다.
+
+보안 헤더는 Nginx가 붙인다. HSTS는 하루(`max-age=86400`)로 시작한다. 인증서 자동 갱신이 실제로 한 번 성공한 뒤 `nginx/prod/templates/default.conf.template`에서 1년(`31536000`)으로 올린다. 이유는 [LLD-0235](lld/LLD-0235-prod-nginx-and-network.md)에 있다.
+
 ## 장애 확인과 수동 복원
 
 docker logs widyu-api-prod와 docker logs widyu-nginx-prod로 원인을 확인하되 로그의 개인정보와 토큰을 외부에 공유하지 않는다. 이전 릴리스 디렉터리에서 아래를 실행한다. 환경변수는 실제 이전 이미지와 도메인 값으로 지정한다.

@@ -109,6 +109,26 @@ class ProductionComposeTest(unittest.TestCase):
                        "X-Forwarded-Prefix \"\"", "X-Forwarded-Ssl on"):
             self.assertGreaterEqual(template.count(header), 2, header)
 
+    def test_api_trusts_exactly_the_fixed_docker_network(self):
+        config = self.config(AUTH_PROXY_TRUSTEDCIDRS="0.0.0.0/0")
+        network = config["networks"]["widyu-network"]
+        self.assertEqual(config["services"]["widyu-api"]["environment"]["AUTH_PROXY_TRUSTEDCIDRS"],
+                         network["ipam"]["config"][0]["subnet"])
+        for service in ("widyu-api", "nginx"):
+            self.assertIn("widyu-network", config["services"][service]["networks"])
+
+    def test_nginx_replaces_spring_security_headers(self):
+        template = (ROOT / "nginx/prod/templates/default.conf.template").read_text()
+        hsts = re.search(r'add_header Strict-Transport-Security "([^"]+)" always;', template).group(1)
+        self.assertRegex(hsts, r"^max-age=[0-9]+$")
+        for header in ("Strict-Transport-Security", "X-Frame-Options", "X-Content-Type-Options"):
+            self.assertIn(f"add_header {header} ", template)
+            self.assertIn(f"proxy_hide_header {header};", template)
+        # location에 add_header나 proxy_hide_header가 하나라도 있으면 server의 값이 통째로 사라진다.
+        for location in re.findall(r"location [^{]+\{([^}]*)\}", template):
+            self.assertNotIn("add_header", location)
+            self.assertNotIn("proxy_hide_header", location)
+
     def test_auth_settings_are_required_for_deployment(self):
         config = self.config()
         for key in ("AUTH_PROXY_TRUSTEDCIDRS", "AUTH_LIMITS_SMSGLOBALDAY"):
