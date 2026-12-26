@@ -1,5 +1,6 @@
 package com.widyu.mypage.dto.response;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.SeniorProfile;
 import java.util.List;
 
@@ -8,7 +9,7 @@ public record ConnectedSeniorResponse(
 ) {
     public record SeniorItem(
             Long memberId,
-            String profileImage,
+            @StoredFileUrl String profileImage,
             String name
     ) {
         public static SeniorItem from(SeniorProfile seniorProfile) {

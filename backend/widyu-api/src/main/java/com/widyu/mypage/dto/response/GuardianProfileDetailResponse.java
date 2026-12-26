@@ -1,10 +1,11 @@
 package com.widyu.mypage.dto.response;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.Member;
 import java.util.List;
 
 public record GuardianProfileDetailResponse(
-        String profileImage,
+        @StoredFileUrl String profileImage,
         String name,
         String phoneNumber,
         String email,

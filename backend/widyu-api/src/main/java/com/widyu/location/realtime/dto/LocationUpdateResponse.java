@@ -1,5 +1,6 @@
 package com.widyu.location.realtime.dto;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
@@ -13,7 +14,7 @@ import java.time.temporal.ChronoUnit;
 public record LocationUpdateResponse(
     Long memberId,
     String name,
-    String profileImage,
+    @StoredFileUrl String profileImage,
     Double latitude,
     Double longitude,
     LocalDateTime updatedAt,

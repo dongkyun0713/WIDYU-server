@@ -1,8 +1,10 @@
 package com.widyu.mypage.dto.response;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
+
 public record SeniorInfoResponse(
         Long memberId,
-        String profileImage,
+        @StoredFileUrl String profileImage,
         String name,
         Long points
 ) {

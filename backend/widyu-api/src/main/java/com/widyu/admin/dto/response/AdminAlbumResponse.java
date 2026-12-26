@@ -2,13 +2,14 @@ package com.widyu.admin.dto.response;
 
 import com.widyu.album.Album;
 import com.widyu.global.entity.Status;
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import java.time.LocalDateTime;
 
 public record AdminAlbumResponse(
         Long id,
         Long memberId,
         String memberName,
-        String thumbnail,
+        @StoredFileUrl String thumbnail,
         String contentPreview,
         int likeCount,
         int commentCount,

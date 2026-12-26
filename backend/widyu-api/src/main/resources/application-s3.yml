@@ -9,3 +9,6 @@ cloud:
       bucket-name: ${S3_BUCKET_NAME}
       base-url: ${S3_BASE_URL}
       private-read-url-ttl: ${S3_PRIVATE_READ_URL_TTL:10m}
+      # 프로필과 앨범의 공개 읽기를 막은 버킷이면 false로 둔다. 서버가 서명 주소를 내려준다(LLD-0232)
+      media-public-read: ${S3_MEDIA_PUBLIC_READ:true}
+      media-read-url-ttl: ${S3_MEDIA_READ_URL_TTL:48h}

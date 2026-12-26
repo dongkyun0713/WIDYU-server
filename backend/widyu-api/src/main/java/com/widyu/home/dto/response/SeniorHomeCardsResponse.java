@@ -2,6 +2,7 @@ package com.widyu.home.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.widyu.album.Album;
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.goal.healthschedule.dto.response.TodayHealthScheduleItem;
 import com.widyu.healthschedule.HealthSchedule;
 import com.widyu.heart.HeartRateFreshness;
@@ -133,7 +134,7 @@ public record SeniorHomeCardsResponse(
             Long albumId,
 
             @Schema(description = "대표 썸네일 이미지 URL. 잠금 전 앨범은 썸네일이 없으면 null", example = "https://cdn.widyu.shop/albums/thumb_10.jpg")
-            String thumbnailUrl,
+            @StoredFileUrl String thumbnailUrl,
 
             @Schema(description = "앨범 잠금 해제 여부. 보호자가 올리고 아직 해금하지 않은 앨범이면 false", example = "true")
             boolean isUnlocked

@@ -65,6 +65,8 @@ def validate(config):
         raise ValueError("Production profile is required")
     if environment.get("SPRING_JPA_HIBERNATE_DDL_AUTO") != "validate":
         raise ValueError("Production schema validation is required")
+    if environment.get("S3_MEDIA_PUBLIC_READ") != "false":
+        raise ValueError("S3_MEDIA_PUBLIC_READ must be false because the production bucket is private")
     for key in (
         "MYSQL_PORT", "REDIS_PORT", "JWT_ACCESS_TOKEN_EXPIRATION_TIME",
         "JWT_REFRESH_TOKEN_EXPIRATION_TIME", "JWT_TEMPORARY_TOKEN_EXPIRATION_TIME",

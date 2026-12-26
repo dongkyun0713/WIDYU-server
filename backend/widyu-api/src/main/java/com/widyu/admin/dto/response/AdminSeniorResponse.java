@@ -1,5 +1,6 @@
 package com.widyu.admin.dto.response;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.Member;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -10,7 +11,7 @@ public record AdminSeniorResponse(
         @Schema(description = "이름", example = "김복순")
         String name,
         @Schema(description = "프로필 이미지 주소, 없으면 null")
-        String profileImage
+        @StoredFileUrl String profileImage
 ) {
     public static AdminSeniorResponse from(Member member) {
         return new AdminSeniorResponse(member.getId(), member.getName(), member.getProfileImage());

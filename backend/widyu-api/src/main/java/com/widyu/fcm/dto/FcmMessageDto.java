@@ -1,5 +1,6 @@
 package com.widyu.fcm.dto;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import lombok.Builder;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -58,6 +59,6 @@ public record FcmMessageDto(
     public record Notification(
             String title,
             String body,
-            String image
+            @StoredFileUrl String image
     ) {}
 }

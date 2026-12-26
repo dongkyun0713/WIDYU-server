@@ -33,7 +33,7 @@ import software.amazon.awssdk.services.s3.model.S3Error;
 class S3ServiceImplTest {
 
     private static final S3Properties PROPERTIES = new S3Properties(
-            null, null, new S3Properties.S3("bucket", "https://cdn", null));
+            null, null, new S3Properties.S3("bucket", "https://cdn", null, true, null));
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
 
     @Test

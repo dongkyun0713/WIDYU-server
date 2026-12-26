@@ -225,7 +225,7 @@
 ## 설정 · 외부 연동
 
 - **Profile**: `application.yml`에 그룹(local/dev/test) 정의, 관심사별 `application-*.yml` 분리(datasource·security·oauth·fcm·pay·redis·s3·coolsms·video·medicine·actuator).
-- **외부 연동**: Firebase FCM, AWS S3(ACL 없이 버킷 정책으로 접근 제어. 익명 읽기는 `profile/`, `albums/`만 허용하고, 그 밖의 경로 주소를 앱에 줄 때는 `S3ReadUrlSigner`로 서명 주소를 만든다 → LLD-0194), Apple/Naver/Kakao OAuth, TossPayments, Coolsms(SMS), FFmpeg, 공공 약품 API, AI Heart Rate(Flask).
+- **외부 연동**: Firebase FCM, AWS S3(ACL 없이 버킷 정책으로 접근 제어. 익명 읽기는 `profile/`, `albums/`만 허용하고, 그 밖의 경로 주소를 앱에 줄 때는 `S3ReadUrlSigner`로 서명 주소를 만든다 → LLD-0194. 운영은 `S3_MEDIA_PUBLIC_READ=false`라 `profile/`, `albums/`도 서명 주소다. 이 주소를 담는 응답 필드에는 `@StoredFileUrl`을 붙이고, 빠지면 `StoredFileUrlCoverageTest`가 실패한다. 저장하는 값에는 서명 주소를 넣지 않는다 → LLD-0232), Apple/Naver/Kakao OAuth, TossPayments, Coolsms(SMS), FFmpeg, 공공 약품 API, AI Heart Rate(Flask).
 - **엔티티/영속성**: `@Entity`는 `widyu-domain`, `BaseTimeEntity`로 `createdAt`/`updatedAt` 자동. 테스트는 H2 in-memory(`application-test.yml`).
 - **스키마 변경**: 테이블, 컬럼, 인덱스 변경은 `widyu-api`의 `src/main/resources/db/migration`에 Flyway 버전 파일(`V<다음 번호>__<설명>.sql`)로만 한다. 이미 머지된 버전 파일은 고치지 않고 새 버전을 더한다. dev와 prod는 `ddl-auto: validate`라 엔티티만 바꾸고 버전 파일을 빠뜨리면 기동이 멈춘다. 새 파일 확인은 `FlywayMigrationMySqlTest`(일회용 MySQL)로 한다. `scripts/mysql/*.sql`은 도입 전 이력이라 지우지 않지만 스키마 변경 스크립트를 새로 더하지 않는다(LLD-0154).
 

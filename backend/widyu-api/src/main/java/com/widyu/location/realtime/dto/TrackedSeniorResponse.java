@@ -1,5 +1,6 @@
 package com.widyu.location.realtime.dto;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.Member;
 import com.widyu.member.SeniorProfile;
 import lombok.Builder;
@@ -9,7 +10,7 @@ import lombok.Builder;
 public record TrackedSeniorResponse(
         Long memberId,
         String name,
-        String profileImage,
+        @StoredFileUrl String profileImage,
         Double latitude,
         Double longitude,
         Long measuredAtMs,

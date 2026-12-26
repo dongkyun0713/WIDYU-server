@@ -1,6 +1,7 @@
 package com.widyu.album.dto.response;
 
 import com.widyu.album.Album;
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.Member;
 import com.widyu.album.MediaType;
 import java.time.LocalDateTime;
@@ -10,10 +11,10 @@ import java.util.Objects;
 public record AlbumFeedResponse(
         Long albumId,
         String authorName,
-        String authorProfileImage,
+        @StoredFileUrl String authorProfileImage,
         String content,
-        List<String> mediaUrls,
-        List<String> thumbnailUrls,
+        @StoredFileUrl List<String> mediaUrls,
+        @StoredFileUrl List<String> thumbnailUrls,
         List<MediaType> mediaTypes,
         MediaType primaryMediaType,
         Integer mediaCount,
@@ -31,7 +32,7 @@ public record AlbumFeedResponse(
 ) {
     public record ViewerInfo(
             String name,
-            String profileImage
+            @StoredFileUrl String profileImage
     ) {
         public static ViewerInfo from(Member member) {
             return new ViewerInfo(member.getName(), member.getProfileImage());

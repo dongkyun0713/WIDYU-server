@@ -2,6 +2,7 @@ package com.widyu.album.dto.response;
 
 import com.widyu.album.Album;
 import com.widyu.album.AlbumUnlock;
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.Member;
 
 import java.time.LocalDateTime;
@@ -16,8 +17,8 @@ public record UnlockedAlbumsResponse(
     public record UnlockedAlbumInfo(
             Long albumId,
             String content,
-            List<String> mediaUrls,
-            List<String> thumbnailUrls,
+            @StoredFileUrl List<String> mediaUrls,
+            @StoredFileUrl List<String> thumbnailUrls,
             LocalDateTime createdAt,
             AuthorInfo author,
             LocalDateTime unlockedAt
@@ -26,7 +27,7 @@ public record UnlockedAlbumsResponse(
         public record AuthorInfo(
                 Long memberId,
                 String name,
-                String profileImage
+                @StoredFileUrl String profileImage
         ) {
             public static AuthorInfo from(Member member) {
                 return new AuthorInfo(

@@ -2,13 +2,14 @@ package com.widyu.album.dto.response;
 
 import com.widyu.album.Album;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import java.time.LocalDateTime;
 import java.util.List;
 
 public record AlbumUploadResponse(
         Long albumId,
         String content,
-        List<String> mediaUrls,
+        @StoredFileUrl List<String> mediaUrls,
         int mediaCount,
         int photoCount,
         int videoCount,

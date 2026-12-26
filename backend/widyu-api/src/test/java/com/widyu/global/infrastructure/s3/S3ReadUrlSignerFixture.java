@@ -23,14 +23,26 @@ public final class S3ReadUrlSignerFixture {
     }
 
     public static S3Properties properties(Duration privateReadUrlTtl) {
+        return properties(privateReadUrlTtl, true, Duration.ofHours(48));
+    }
+
+    public static S3Properties properties(Duration privateReadUrlTtl, boolean mediaPublicRead, Duration mediaReadUrlTtl) {
         return new S3Properties(
                 new S3Properties.Credentials("test-access-key", "test-secret-key"),
                 new S3Properties.Region("ap-northeast-2"),
-                new S3Properties.S3("test-bucket", BASE_URL, privateReadUrlTtl));
+                new S3Properties.S3("test-bucket", BASE_URL, privateReadUrlTtl, mediaPublicRead, mediaReadUrlTtl));
     }
 
     public static S3ReadUrlSigner signer(Duration privateReadUrlTtl) {
-        S3Properties properties = properties(privateReadUrlTtl);
+        return signer(properties(privateReadUrlTtl));
+    }
+
+    /** 프로필과 앨범도 서명 주소로 내려주는 운영 설정(S3_MEDIA_PUBLIC_READ=false). */
+    public static S3ReadUrlSigner privateMediaSigner() {
+        return signer(properties(Duration.ofMinutes(10), false, Duration.ofHours(48)));
+    }
+
+    private static S3ReadUrlSigner signer(S3Properties properties) {
         S3Presigner presigner = S3Presigner.builder()
                 .region(Region.AP_NORTHEAST_2)
                 .credentialsProvider(StaticCredentialsProvider.create(

@@ -73,6 +73,15 @@ class ProductionComposeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "JWT_ACCESS_TOKEN_SECRET"):
             validator.validate(config)
 
+    def test_media_is_served_with_signed_urls_only(self):
+        config = self.config(S3_MEDIA_PUBLIC_READ="true", S3_MEDIA_READ_URL_TTL="")
+        environment = config["services"]["widyu-api"]["environment"]
+        self.assertEqual(environment["S3_MEDIA_PUBLIC_READ"], "false")
+        self.assertEqual(environment["S3_MEDIA_READ_URL_TTL"], "48h")
+        environment["S3_MEDIA_PUBLIC_READ"] = "true"
+        with self.assertRaisesRegex(ValueError, "S3_MEDIA_PUBLIC_READ"):
+            validator.validate(config)
+
     def test_default_grafana_password_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "GRAFANA_ADMIN_PASSWORD"):
             validator.validate(self.config(GRAFANA_ADMIN_PASSWORD="admin"))

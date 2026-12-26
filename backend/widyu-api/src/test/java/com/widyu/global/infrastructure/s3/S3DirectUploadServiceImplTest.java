@@ -27,7 +27,7 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 class S3DirectUploadServiceImplTest {
 
     private static final S3Properties PROPERTIES = new S3Properties(
-            null, null, new S3Properties.S3("bucket", "https://cdn", null));
+            null, null, new S3Properties.S3("bucket", "https://cdn", null, true, null));
     private static final String KEY = "albums/photos/1/a.heic";
     private static final StoredHeaders HEADERS =
             new StoredHeaders("image/heic", "max-age=31536000", null, null, null, Map.of("k", "v"));

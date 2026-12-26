@@ -67,6 +67,9 @@ services:
       S3_BASE_URL: ${S3_BASE_URL}
       # 복약 인증 사진 등 비공개 경로 서명 주소의 유효 시간. 같은 주소를 절반 동안 재사용한다 (LLD-0194)
       S3_PRIVATE_READ_URL_TTL: ${S3_PRIVATE_READ_URL_TTL:-10m}
+      # 프로필과 앨범을 공개 주소로 줄지(true), 서명 주소로 줄지(false)와 그 유효 시간 (LLD-0232)
+      S3_MEDIA_PUBLIC_READ: ${S3_MEDIA_PUBLIC_READ:-true}
+      S3_MEDIA_READ_URL_TTL: ${S3_MEDIA_READ_URL_TTL:-48h}
 
       # FCM (공통)
       FIREBASE_CONFIG_PATH: ${FIREBASE_CONFIG_PATH:-file:/run/secrets/firebase-service-account.json}

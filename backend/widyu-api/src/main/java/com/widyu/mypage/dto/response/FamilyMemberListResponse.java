@@ -1,5 +1,6 @@
 package com.widyu.mypage.dto.response;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.FamilyMembership;
 import com.widyu.member.SeniorProfile;
 import java.util.ArrayList;
@@ -13,7 +14,7 @@ public record FamilyMemberListResponse(
     public record FamilyMemberItem(
             Long memberId,
             String name,
-            String profileImage,
+            @StoredFileUrl String profileImage,
             boolean isLeader,
             boolean isCurrent,
             boolean isSenior

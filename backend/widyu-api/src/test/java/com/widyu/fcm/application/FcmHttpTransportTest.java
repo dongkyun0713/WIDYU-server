@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import com.widyu.fcm.NotificationType;
 import com.widyu.fcm.dto.FcmSendDto;
+import com.widyu.global.config.StoredFileUrlJacksonConfig;
+import com.widyu.global.infrastructure.s3.S3ReadUrlSignerFixture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -65,6 +67,33 @@ class FcmHttpTransportTest {
             assertThat(body.at("/message/data/type").isMissingNode()).isTrue();
             assertThat(body.at("/message/data/eventId").asText()).isEqualTo("album-91");
             assertThat(body.at("/message/data/deepLink").asText()).isEqualTo("/album/post?postId=91");
+        } finally {
+            transport.close();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("프로필과 앨범을 비공개로 두면 저장한 원래 주소를 전송 직전에 서명 주소로 바꾼다")
+    void 비공개_버킷이면_푸시_이미지를_서명_주소로_보낸다() throws Exception {
+        // given
+        String storedUrl = S3ReadUrlSignerFixture.BASE_URL + "/profile/a.jpg";
+        ObjectMapper mapper = new ObjectMapper().registerModule(
+                new StoredFileUrlJacksonConfig().storedFileUrlModule(S3ReadUrlSignerFixture.privateMediaSigner()));
+        List<JsonNode> bodies = new CopyOnWriteArrayList<>();
+        HttpServer server = payloadServer(mapper, bodies);
+        FcmHttpTransport transport = new FcmHttpTransport(endpoint(server), mapper,
+                () -> "loopback-access-token", Duration.ofSeconds(2));
+        FcmSendDto message = FcmSendDto.builder().title("새 게시물").image(storedUrl)
+                .notificationType(NotificationType.ALBUM_CREATED).build();
+        try {
+            // when
+            assertThat(transport.send("loopback-token", message).success()).isTrue();
+
+            // then
+            assertThat(bodies.getFirst().at("/message/notification/image").asText())
+                    .startsWith(storedUrl + "?").contains("X-Amz-Expires=172800").contains("X-Amz-Signature=");
+            assertThat(message.image()).isEqualTo(storedUrl);
         } finally {
             transport.close();
             server.stop(0);

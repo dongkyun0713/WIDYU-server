@@ -65,6 +65,62 @@ class S3ReadUrlSignerTest {
     }
 
     @Test
+    @DisplayName("공개 읽기를 끄면 프로필과 앨범은 미디어 유효 시간으로, 복약 인증 사진은 짧은 유효 시간으로 서명한다")
+    void 공개_읽기를_끄면_프로필과_앨범도_서명한다() {
+        // given
+        S3ReadUrlSigner signer = S3ReadUrlSignerFixture.privateMediaSigner();
+
+        // when
+        String profile = signer.readableUrl(BASE_URL + "/profile/a.jpg");
+        String album = signer.readableUrl(BASE_URL + "/albums/videos/7/a.mp4");
+        String proof = signer.readableUrl(BASE_URL + "/medication-proof/7/a.jpg");
+
+        // then
+        assertThat(profile).contains("X-Amz-Expires=172800").contains("X-Amz-Signature=");
+        assertThat(album).contains("X-Amz-Expires=172800").contains("X-Amz-Signature=");
+        assertThat(proof).contains("X-Amz-Expires=600");
+    }
+
+    @Test
+    @DisplayName("공개 읽기를 끄면 앨범 주소를 24시간 동안 재사용하고 그 뒤 새로 서명한다")
+    void 앨범_주소는_미디어_유효_시간의_절반_동안_재사용한다() {
+        // given
+        S3DirectUploadService uploadService = mock(S3DirectUploadService.class);
+        Clock clock = mock(Clock.class);
+        Duration ttl = Duration.ofHours(48);
+        S3ReadUrlSigner signer = new S3ReadUrlSigner(uploadService,
+                S3ReadUrlSignerFixture.properties(Duration.ofMinutes(10), false, ttl), clock);
+        given(clock.millis()).willReturn(0L, Duration.ofHours(24).toMillis() - 1, Duration.ofHours(24).toMillis());
+        given(uploadService.presignGet("albums/photos/7/a.jpg", ttl)).willReturn("signed-1", "signed-2");
+        String storedUrl = BASE_URL + "/albums/photos/7/a.jpg";
+
+        // when
+        String first = signer.readableUrl(storedUrl);
+        String beforeReuseEnd = signer.readableUrl(storedUrl);
+        String afterReuseEnd = signer.readableUrl(storedUrl);
+
+        // then
+        assertThat(first).isEqualTo("signed-1");
+        assertThat(beforeReuseEnd).isEqualTo("signed-1");
+        assertThat(afterReuseEnd).isEqualTo("signed-2");
+    }
+
+    @Test
+    @DisplayName("미디어 유효 시간이 없거나 7일을 넘으면 서명기를 만들 때 예외가 발생한다")
+    void 미디어_유효_시간이_범위를_벗어나면_예외가_발생한다() {
+        // given
+        S3DirectUploadService uploadService = mock(S3DirectUploadService.class);
+        S3Properties missing = S3ReadUrlSignerFixture.properties(Duration.ofMinutes(10), false, null);
+        S3Properties tooLong = S3ReadUrlSignerFixture.properties(Duration.ofMinutes(10), false, Duration.ofDays(8));
+
+        // when / then
+        assertThatThrownBy(() -> new S3ReadUrlSigner(uploadService, missing, Clock.systemUTC()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("media-read-url-ttl");
+        assertThatThrownBy(() -> new S3ReadUrlSigner(uploadService, tooLong, Clock.systemUTC()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("media-read-url-ttl");
+    }
+
+    @Test
     @DisplayName("이름만 공개 경로와 비슷한 경로를 주면 서명 주소를 반환한다")
     void 공개_경로와_접두어만_비슷한_경로는_서명한다() {
         // given

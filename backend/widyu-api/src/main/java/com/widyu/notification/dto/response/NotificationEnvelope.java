@@ -5,6 +5,7 @@ import com.widyu.fcm.FcmNotification;
 import com.widyu.fcm.NotificationIcon;
 import com.widyu.fcm.NotificationType;
 import com.widyu.fcm.NotificationPriority;
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.notification.NotificationCenterFilter;
 import java.time.LocalDateTime;
 
@@ -17,7 +18,7 @@ public record NotificationEnvelope(
         String priority,
         String title,
         String body,
-        String imageUrl,
+        @StoredFileUrl String imageUrl,
         LocalDateTime occurredAt,
         LocalDateTime readAt,
         String deepLink,

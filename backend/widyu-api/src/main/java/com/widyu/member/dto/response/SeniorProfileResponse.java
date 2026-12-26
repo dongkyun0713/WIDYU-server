@@ -1,5 +1,6 @@
 package com.widyu.member.dto.response;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.FamilyMembership;
 import com.widyu.member.Member;
 import com.widyu.member.SeniorProfile;
@@ -9,7 +10,7 @@ import java.util.List;
 public record SeniorProfileResponse(
         Long memberId,
         String name,
-        String profileImage,
+        @StoredFileUrl String profileImage,
         String address,
         String inviteCode,
         Long points,
@@ -19,7 +20,7 @@ public record SeniorProfileResponse(
     public record GuardianInfo(
             Long memberId,
             String name,
-            String profileImage,
+            @StoredFileUrl String profileImage,
             String nickname
     ) {
         public static GuardianInfo from(FamilyMembership membership) {

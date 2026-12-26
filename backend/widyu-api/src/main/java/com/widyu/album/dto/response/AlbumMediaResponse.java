@@ -1,6 +1,7 @@
 package com.widyu.album.dto.response;
 
 import com.widyu.album.Album;
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -12,7 +13,7 @@ public record AlbumMediaResponse(
         Long postId,
         String type,
         Integer duration,
-        String thumbnailUrl,
+        @StoredFileUrl String thumbnailUrl,
         LocalDateTime createdAt,
         @Schema(description = "소속 앨범 전체의 잠금 해제 가격(포인트)", example = "50")
         Long price,

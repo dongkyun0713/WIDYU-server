@@ -40,6 +40,9 @@ services:
       MYSQL_PASSWORD: ${RDS_PASSWORD:?RDS_PASSWORD is required}
       MYSQL_SSL_MODE: ${MYSQL_SSL_MODE:-REQUIRED}
 
+      # 운영 버킷은 공개 읽기를 모두 막으므로 환경 파일로 바꾸지 못하게 고정한다 (LLD-0232)
+      S3_MEDIA_PUBLIC_READ: "false"
+
       # JVM Options (운영 환경) - Dockerfile ENV JAVA_OPTS 기본값을 완전히 대체
       JAVA_OPTS: >
         -XX:+UseContainerSupport

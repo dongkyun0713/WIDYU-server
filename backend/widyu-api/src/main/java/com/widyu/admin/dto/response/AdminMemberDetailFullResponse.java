@@ -1,6 +1,7 @@
 package com.widyu.admin.dto.response;
 
 import com.widyu.global.entity.Status;
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.MemberRole;
 import com.widyu.member.MemberType;
 import com.widyu.pay.PaymentStatus;
@@ -47,7 +48,7 @@ public record AdminMemberDetailFullResponse(
 
     public record RecentAlbum(
             Long id,
-            String thumbnail,
+            @StoredFileUrl String thumbnail,
             Status status,
             LocalDateTime createdAt
     ) {

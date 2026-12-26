@@ -1,5 +1,6 @@
 package com.widyu.home.dto.response;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.SeniorProfile;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
@@ -16,7 +17,7 @@ public record GuardianSeniorListResponse(
             String name,
 
             @Schema(description = "시니어 프로필 이미지 URL", example = "https://cdn.widyu.shop/profiles/senior.png")
-            String profileImage
+            @StoredFileUrl String profileImage
     ) {
         public static SeniorItem from(SeniorProfile seniorProfile) {
             return new SeniorItem(

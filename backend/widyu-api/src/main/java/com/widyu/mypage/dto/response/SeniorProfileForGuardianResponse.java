@@ -1,5 +1,6 @@
 package com.widyu.mypage.dto.response;
 
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.member.Member;
 import com.widyu.member.SeniorProfile;
 import com.widyu.parentlocation.ParentLocation;
@@ -8,7 +9,7 @@ import java.util.Optional;
 
 public record SeniorProfileForGuardianResponse(
         Long memberId,
-        String profileImage,
+        @StoredFileUrl String profileImage,
         String name,
         LocalDate birthDate,
         String phoneNumber,

@@ -2,6 +2,7 @@ package com.widyu.home.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.widyu.album.Album;
+import com.widyu.global.infrastructure.s3.StoredFileUrl;
 import com.widyu.goal.healthschedule.dto.response.TodayHealthScheduleItem;
 import com.widyu.healthschedule.HealthSchedule;
 import com.widyu.heart.HeartRateFreshness;
@@ -120,7 +121,7 @@ public record GuardianHomeCardsResponse(
             Long albumId,
 
             @Schema(description = "대표 썸네일 이미지 URL", example = "https://cdn.widyu.shop/albums/thumb_10.jpg")
-            String thumbnailUrl
+            @StoredFileUrl String thumbnailUrl
     ) {
         public static AlbumInfo from(Album album) {
             if (!album.getThumbnailUrls().isEmpty()) {
