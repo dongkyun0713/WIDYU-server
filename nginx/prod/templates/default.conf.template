@@ -6,14 +6,31 @@ server {
 }
 server {
     listen 443 ssl;
+    http2 on;
     server_name ${PROD_DOMAIN};
     ssl_certificate /etc/letsencrypt/live/${PROD_DOMAIN}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/${PROD_DOMAIN}/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+    # 브라우저는 이 기간 동안 HTTP 접속과 인증서 오류 무시를 거부한다. 인증서가 깨진 동안에는 서버가 이 값을 취소할 수 없다.
+    # 자동 갱신이 실제로 성공한 것을 본 뒤 31536000(1년)으로 올린다(LLD-0235 4절).
+    add_header Strict-Transport-Security "max-age=86400" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    # Spring Security도 같은 헤더를 붙인다. 특히 HSTS 기본값은 1년에 하위 도메인 포함이라 그대로 두면 위 값을 덮는다.
+    proxy_hide_header Strict-Transport-Security;
+    proxy_hide_header X-Frame-Options;
+    proxy_hide_header X-Content-Type-Options;
     # Resolve through Docker only when a request is proxied. This keeps nginx -t
     # usable for the first deployment before the API container exists.
     resolver 127.0.0.11 ipv6=off valid=10s;
     set $spring_backend widyu-api:8080;
+    proxy_http_version 1.1;
     # Discard every client-supplied forwarding header, then establish this proxy
     # as the sole trusted forwarding boundary for Spring.
     proxy_set_header Host $server_name;
@@ -25,10 +42,10 @@ server {
     proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header X-Forwarded-Prefix "";
     proxy_set_header X-Forwarded-Ssl on;
+    proxy_set_header Connection "";
     location /api/ { proxy_pass http://$spring_backend; }
     location /ws/ {
         proxy_pass http://$spring_backend;
-        proxy_http_version 1.1;
         proxy_set_header Host $server_name;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header Forwarded "";
@@ -41,8 +58,9 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
     }
-    location = /actuator/health { proxy_pass http://$spring_backend; }
+    location = /actuator/health { access_log off; proxy_pass http://$spring_backend; }
     location /actuator/ { return 404; }
     location = /admin { return 301 /admin/; }
     location /admin/ {

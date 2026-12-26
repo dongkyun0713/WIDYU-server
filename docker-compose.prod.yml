@@ -32,8 +32,10 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_SSL_ENABLED: ${REDIS_SSL_ENABLED:-false}
-      AUTH_PROXY_TRUSTEDCIDRS: ${AUTH_PROXY_TRUSTEDCIDRS:-}
-      # Runtime: no budget blocks SMS. validate-prod.py requires both AUTH inputs before deployment.
+      # Nginx가 속한 Docker 네트워크 대역. X-Forwarded-For를 믿는 범위라서 아래 networks가 같은 값을 쓴다(LLD-0235).
+      # Docker 자동 할당 대역(172.17~172.31, 192.168)과 AWS 기본 VPC(172.31)를 피했다. VPC 대역과 겹치면 RDS에 접속하지 못한다.
+      AUTH_PROXY_TRUSTEDCIDRS: &network-subnet 10.203.0.0/24
+      # Runtime: no budget blocks SMS. validate-prod.py requires this input before deployment.
       AUTH_LIMITS_SMSGLOBALDAY: ${AUTH_LIMITS_SMSGLOBALDAY:-}
       FCM_DELIVERY_MAX_RETRIES: ${FCM_DELIVERY_MAX_RETRIES:-5}
       FCM_DELIVERY_NORMAL_TTL: ${FCM_DELIVERY_NORMAL_TTL:-86400s}
@@ -192,3 +194,9 @@ services:
       - ./monitoring/promtail/promtail-config.prod.yml:/etc/promtail/config.yml:ro
       - promtail_data:/promtail
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
+
+networks:
+  widyu-network:
+    ipam:
+      config:
+        - subnet: *network-subnet
