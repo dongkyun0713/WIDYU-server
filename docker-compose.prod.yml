@@ -1,10 +1,6 @@
 # Production override
 # 사용법: docker compose -f docker-compose.yml -f docker-compose.prod.yml up
 
-# Nginx가 속한 Docker 네트워크 대역. API가 X-Forwarded-For를 믿는 범위와 같아야 해서 한 곳에 둔다(LLD-0235).
-# Docker 자동 할당 대역(172.17~172.31, 192.168)과 AWS 기본 VPC(172.31)를 피한 값이다. VPC 대역과 겹치면 RDS에 접속하지 못한다.
-x-network-subnet: &network-subnet 10.203.0.0/24
-
 services:
   # Spring API (운영 설정 오버라이드)
   widyu-api:
@@ -23,7 +19,9 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_SSL_ENABLED: ${REDIS_SSL_ENABLED:-false}
-      AUTH_PROXY_TRUSTEDCIDRS: *network-subnet
+      # Nginx가 속한 Docker 네트워크 대역. X-Forwarded-For를 믿는 범위라서 아래 networks가 같은 값을 쓴다(LLD-0235).
+      # Docker 자동 할당 대역(172.17~172.31, 192.168)과 AWS 기본 VPC(172.31)를 피했다. VPC 대역과 겹치면 RDS에 접속하지 못한다.
+      AUTH_PROXY_TRUSTEDCIDRS: &network-subnet 10.203.0.0/24
       # Runtime: no budget blocks SMS. validate-prod.py requires this input before deployment.
       AUTH_LIMITS_SMSGLOBALDAY: ${AUTH_LIMITS_SMSGLOBALDAY:-}
       FCM_DELIVERY_MAX_RETRIES: ${FCM_DELIVERY_MAX_RETRIES:-5}
