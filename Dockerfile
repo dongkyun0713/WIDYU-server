@@ -21,8 +21,9 @@ FROM --platform=$TARGETPLATFORM amazoncorretto:21-alpine
 
 WORKDIR /app
 
-# Install dependencies and create non-root user
-RUN apk add --no-cache \
+# Apply OS security fixes newer than the base image, install dependencies and create non-root user
+RUN apk upgrade --no-cache && \
+    apk add --no-cache \
     ffmpeg \
     wget && \
     addgroup -S spring && \
