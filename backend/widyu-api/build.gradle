@@ -82,7 +82,7 @@ dependencies {
     implementation 'software.amazon.awssdk:s3:2.21.29'
 
     // Video Processing
-    implementation 'net.bramp.ffmpeg:ffmpeg:0.7.0'
+    implementation 'net.bramp.ffmpeg:ffmpeg:0.9.2'
 
     // Lombok
     compileOnly 'org.projectlombok:lombok'

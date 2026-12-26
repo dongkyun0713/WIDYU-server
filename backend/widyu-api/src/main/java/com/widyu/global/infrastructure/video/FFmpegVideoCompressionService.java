@@ -15,8 +15,10 @@ import net.bramp.ffmpeg.FFmpeg;
 import net.bramp.ffmpeg.FFmpegExecutor;
 import net.bramp.ffmpeg.FFprobe;
 import net.bramp.ffmpeg.builder.FFmpegBuilder;
+import net.bramp.ffmpeg.builder.Strict;
 import net.bramp.ffmpeg.probe.FFmpegProbeResult;
 import net.bramp.ffmpeg.probe.FFmpegStream;
+import net.bramp.ffmpeg.shared.CodecType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -40,7 +42,7 @@ public class FFmpegVideoCompressionService implements VideoCompressionService {
             FFmpegProbeResult probeResult = ffprobe.probe(tempInputFile.getAbsolutePath());
 
             probeResult.getStreams().stream()
-                    .filter(s -> s.codec_type == FFmpegStream.CodecType.VIDEO)
+                    .filter(s -> s.codec_type == CodecType.VIDEO)
                     .findFirst()
                     .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_FILE_TYPE));
 
@@ -87,6 +89,7 @@ public class FFmpegVideoCompressionService implements VideoCompressionService {
 
             FFmpegBuilder builder = new FFmpegBuilder()
                     .setInput(inputFile.getAbsolutePath())
+                    .done()
                     .overrideOutputFiles(true)
                     .addOutput(tempThumbnailFile.getAbsolutePath())
                     .setFormat("image2")
@@ -149,6 +152,7 @@ public class FFmpegVideoCompressionService implements VideoCompressionService {
             trimmedFile = createTempOutputFile("trimmed", "." + getFileExtension(inputFile.getName()));
             FFmpegBuilder builder = new FFmpegBuilder()
                     .setInput(inputFile.getAbsolutePath())
+                    .done()
                     .overrideOutputFiles(true)
                     .addOutput(trimmedFile.getAbsolutePath())
                     // 출력 빌더의 인자라 `-i <입력> -c copy -t 60 <출력>` 순서가 된다 (FFmpegVideoTrimTest로 실제 실행 확인)
@@ -183,6 +187,7 @@ public class FFmpegVideoCompressionService implements VideoCompressionService {
             try {
                 FFmpegBuilder builder = new FFmpegBuilder()
                         .setInput(inputFile.getAbsolutePath())
+                        .done()
                         .overrideOutputFiles(true)
                         .addOutput(currentOutputFile.getAbsolutePath())
                         .setFormat("mp4")
@@ -192,11 +197,11 @@ public class FFmpegVideoCompressionService implements VideoCompressionService {
                         .setVideoFrameRate(settings.frameRate())
                         .setAudioCodec("aac")
                         .setAudioBitRate(settings.audioBitRate())
-                        .setStrict(FFmpegBuilder.Strict.EXPERIMENTAL)
+                        .setStrict(Strict.EXPERIMENTAL)
                         .done();
 
                 if (probeResult.getStreams().stream()
-                        .filter(s -> s.codec_type == FFmpegStream.CodecType.VIDEO)
+                        .filter(s -> s.codec_type == CodecType.VIDEO)
                         .findFirst()
                         .map(s -> s.duration)
                         .filter(d -> d > MAX_DURATION_SECONDS)
@@ -260,7 +265,7 @@ public class FFmpegVideoCompressionService implements VideoCompressionService {
 
     private CompressionSettings calculateCompressionSettings(long fileSizeBytes, FFmpegProbeResult probeResult) {
         FFmpegStream videoStream = probeResult.getStreams().stream()
-                .filter(s -> s.codec_type == FFmpegStream.CodecType.VIDEO)
+                .filter(s -> s.codec_type == CodecType.VIDEO)
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_FILE_TYPE));
 
@@ -329,7 +334,7 @@ public class FFmpegVideoCompressionService implements VideoCompressionService {
     private double probeDurationSeconds(File inputFile) throws IOException {
         FFmpegProbeResult probeResult = ffprobe.probe(inputFile.getAbsolutePath());
         double streamDuration = probeResult.getStreams().stream()
-                .filter(s -> s.codec_type == FFmpegStream.CodecType.VIDEO)
+                .filter(s -> s.codec_type == CodecType.VIDEO)
                 .findFirst()
                 .map(this::nonNegativeDuration)
                 .orElse(0.0);
