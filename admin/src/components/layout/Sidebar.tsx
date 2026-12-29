@@ -9,6 +9,7 @@ const serviceNav = [
   { path: '/payments', label: '결제' },
   { path: '/notifications', label: 'FCM 상태' },
   { path: '/logs', label: '운영 로그' },
+  { path: '/downloads', label: '자료 내려받기' },
 ]
 
 const devNav = [{ path: '/devtools', label: '개발자 툴' }]

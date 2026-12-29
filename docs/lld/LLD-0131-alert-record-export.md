@@ -33,7 +33,7 @@
 - 회차 없는 알림의 판정 근거 저장. 판정 기록 행은 회차가 있는 배치에만 생긴다(LLD-0053). 회차 없는 알림의 근거 칸은 빈다.
 - 보호자 푸시의 실제 도달 시각을 회차 없는 알림에도 남기는 일(5.4).
 - 회원 이름·전화번호, 위치 좌표. CSV에는 회원 ID만 넣는다.
-- 관리자 웹 화면, 비동기 잡.
+- 관리자 웹 화면(2026-12-29 #1377에서 더했다, LLD-0241), 비동기 잡.
 - (2026-12-12) 확인 화면을 띄운 시각과 푸시를 받은 시각의 **기기 시계 값**. 받으려면 앱 변경이 필요하다. 화면 수신 신호(`PromptDisplayedRequest`)에는 기기 시각 필드가 없다. 푸시 도착은 서버에 받는 자리가 이미 있다(`POST /api/v1/fcm/deliveries/{id}/received`의 `deviceReceivedAtMs` → `fcm_outbox.device_reported_at_ms`, LLD-0181, 본인확인 푸시 `SAFETY_SELF_CHECK`도 대상). 그러나 두 앱 모두 이 API를 부르지 않는다고 확인됐다(앱 확인 기록 A-NOTI-10, A-NOTI-11). 지금 있는 `prompt_displayed_at_ms`는 서버가 신호를 받은 시각이다.
 - (2026-12-12) 보호자별 알림 열람(`fcm_notification.read_at`)과 보호자별 폰 도착(`fcm_outbox.device_received_at`). 요청은 「누른 시각과 보호자 대응」이고, 두 값은 다른 표에 있으며 보관 기간 정리(LLD-0136)가 outbox를 30일 뒤 지운다(실증 참가자 제외 없음, 지금은 `dry-run`이라 세기만 한다). 사건과 보호자 대응은 180일이라 실증 뒤에 내려받으면 열람, 도착 칸만 비는 알림이 생긴다. 첫 도착은 이미 `guardian_device_received_at_ms`(회차 있는 알림만)로 나간다.
 - (2026-12-12) 응답 시도 이력 전체(`incident_response_attempt`). 필요 여부는 9절 2번이다.

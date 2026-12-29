@@ -10,6 +10,7 @@ import AlbumsPage from './pages/albums/AlbumsPage'
 import PaymentsPage from './pages/payments/PaymentsPage'
 import NotificationsPage from './pages/notifications/NotificationsPage'
 import LogsPage from './pages/logs/LogsPage'
+import DownloadsPage from './pages/downloads/DownloadsPage'
 import DevToolsPage from './pages/devtools/DevToolsPage'
 
 const queryClient = new QueryClient()
@@ -42,6 +43,7 @@ export default function App() {
               <Route path="payments" element={<PaymentsPage />} />
               <Route path="notifications" element={<NotificationsPage />} />
               <Route path="logs" element={<LogsPage />} />
+              <Route path="downloads" element={<DownloadsPage />} />
               {IS_DEV && <Route path="devtools" element={<DevToolsPage />} />}
               <Route path="*" element={<Navigate to="/" replace />} />
             </>

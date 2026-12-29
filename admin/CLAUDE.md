@@ -4,7 +4,7 @@
 
 **Tech Stack**: React 19, TypeScript, Vite, Tailwind CSS, React Query, React Router, Recharts, Zustand
 
-**Pages**: Dashboard (KPI·경고 카드·주간 추이 차트), Members, Families, Albums, Payments, Notifications, Logs, DevTools (개발 환경 전용)
+**Pages**: Dashboard (KPI·경고 카드·주간 추이 차트), Members, Families, Albums, Payments, Notifications, Logs, Downloads(센서 원값, 알림 기록, ver3 판정 기록 등 파일 내려받기), DevTools (개발 환경 전용)
 
 **인증**: JWT를 `localStorage`(`admin_token` 키)에 저장하고 authStore(Zustand)로 노출, PrivateRoute로 보호. 백엔드 `AdminAuthController`(`/api/v1/auth/admin/login`) 연동, refresh는 `/api/v1/auth/admin/refresh`.
 
